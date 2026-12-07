@@ -62,3 +62,7 @@ cargo run -- print -b atkinson --preview-out preview.png path/to/image.png
 ```bash
 cargo test
 ```
+
+## License
+
+Licensed under the [BSD-2-Clause-Patent](LICENSE) license.

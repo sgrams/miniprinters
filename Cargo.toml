@@ -3,7 +3,7 @@ name = "miniprinters"
 version = "0.1.0"
 edition = "2024"
 description = "CLI and WebUI for Bluetooth Low Energy mini thermal printers (TRONIC Thermo Printer & Cat Printer)"
-license = "MIT"
+license = "BSD-2-Clause-Patent"
 
 [dependencies]
 async-stream = "0.3"
