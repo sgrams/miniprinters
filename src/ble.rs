@@ -217,10 +217,7 @@ fn find_char(peripheral: &Peripheral, uuid: uuid::Uuid) -> Option<Characteristic
         .find(|c| c.uuid == uuid)
 }
 
-pub async fn print_image(
-    img: &BinaryImage,
-    opts: &PrintOptions,
-) -> Result<PrintReport, BleError> {
+pub async fn print_image(img: &BinaryImage, opts: &PrintOptions) -> Result<PrintReport, BleError> {
     let cancel = Arc::new(AtomicBool::new(false));
     print_image_with_progress(img, opts, None, cancel).await
 }
@@ -352,7 +349,13 @@ async fn tronic_authenticate(
     rx: &Characteristic,
     events: &Option<broadcast::Sender<PrintEvent>>,
     latest_status: &mut Option<PrinterStatus>,
-) -> Result<(std::pin::Pin<Box<dyn futures::Stream<Item = btleplug::api::ValueNotification> + Send>>, usize), BleError> {
+) -> Result<
+    (
+        std::pin::Pin<Box<dyn futures::Stream<Item = btleplug::api::ValueNotification> + Send>>,
+        usize,
+    ),
+    BleError,
+> {
     peripheral.subscribe(rx).await?;
     let mut notifications = peripheral.notifications().await?;
 
@@ -523,7 +526,11 @@ async fn run_tronic(
             message: format!("Printing {total_packets} packets..."),
         },
     );
-    info!("Sending {} packets ({} bytes)...", total_packets, buffer.len());
+    info!(
+        "Sending {} packets ({} bytes)...",
+        total_packets,
+        buffer.len()
+    );
     peripheral
         .write(
             tx,
@@ -578,7 +585,7 @@ async fn run_tronic(
                 .write(tx, pkt, WriteType::WithoutResponse)
                 .await?;
 
-            if next_idx % 8 == 0 || next_idx == total_packets {
+            if next_idx.is_multiple_of(8) || next_idx == total_packets {
                 emit(
                     events,
                     PrintEvent::Progress {
@@ -759,7 +766,7 @@ async fn run_catprinter(
             .write(tx, chunk, WriteType::WithoutResponse)
             .await?;
         chunks += 1;
-        if chunks % 4 == 0 || chunks == total_chunks {
+        if chunks.is_multiple_of(4) || chunks == total_chunks {
             emit(
                 events,
                 PrintEvent::Progress {

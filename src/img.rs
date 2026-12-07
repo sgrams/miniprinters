@@ -19,7 +19,9 @@ pub enum ImgError {
     Io(#[from] std::io::Error),
     #[error("failed to decode or encode image: {0}")]
     Image(#[from] image::ImageError),
-    #[error("wrong width of {actual} px; an image with width {expected} px is required for \"none\" binarization")]
+    #[error(
+        "wrong width of {actual} px; an image with width {expected} px is required for \"none\" binarization"
+    )]
     WrongWidth { actual: usize, expected: usize },
     #[error("unknown binarization algorithm: {0}")]
     UnknownAlgo(String),
@@ -244,7 +246,10 @@ pub fn load_and_binarize_bytes_with_opts(
         (
             orig_w,
             orig_h,
-            gray.as_raw().iter().map(|&v| v as f32).collect::<Vec<f32>>(),
+            gray.as_raw()
+                .iter()
+                .map(|&v| v as f32)
+                .collect::<Vec<f32>>(),
         )
     } else {
         let target_h = ((orig_h as f64) * (print_width as f64 / orig_w as f64))
@@ -582,7 +587,11 @@ fn halftone_dither(buf: &[f32], w: usize, h: usize) -> (usize, usize, Vec<u8>) {
                     count += 1;
                 }
             }
-            let avg = if count > 0 { sum / (count as f32) } else { 255.0 };
+            let avg = if count > 0 {
+                sum / (count as f32)
+            } else {
+                255.0
+            };
             let intensity = 1.0 - (avg / 255.0);
             let radius = (alpha * intensity * (side as f32) / 2.0) as isize;
             if radius > 0 {
@@ -649,7 +658,13 @@ mod tests {
     fn none_rejects_wrong_width() {
         let png = sample_png(200, 50);
         let err = load_and_binarize_bytes(&png, PRINT_WIDTH, BinarizationAlgo::None).unwrap_err();
-        assert!(matches!(err, ImgError::WrongWidth { actual: 200, expected: 384 }));
+        assert!(matches!(
+            err,
+            ImgError::WrongWidth {
+                actual: 200,
+                expected: 384
+            }
+        ));
     }
 
     #[test]
@@ -666,9 +681,13 @@ mod tests {
             pad_bottom: 12,
             cut_line: true,
         };
-        let bin =
-            load_and_binarize_bytes_with_opts(&png, PRINT_WIDTH, BinarizationAlgo::FloydSteinberg, &opts)
-                .unwrap();
+        let bin = load_and_binarize_bytes_with_opts(
+            &png,
+            PRINT_WIDTH,
+            BinarizationAlgo::FloydSteinberg,
+            &opts,
+        )
+        .unwrap();
         assert_eq!(bin.width, PRINT_WIDTH);
         assert!(bin.height > 10 + 12 + 16);
         assert!(bin.paper_length_mm() > 10.0);
@@ -697,7 +716,7 @@ mod tests {
             height: 1,
             pixels: vec![
                 true, false, false, false, false, false, false, true, // 0x81
-                false, true, false, true, false, true, false, true,   // 0x55
+                false, true, false, true, false, true, false, true, // 0x55
             ],
         };
         assert_eq!(bin.pack_msb(), vec![0x81, 0x55]);

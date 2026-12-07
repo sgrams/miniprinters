@@ -135,7 +135,7 @@ pub fn pack_image_buffer(img: &BinaryImage, data_length: usize) -> Vec<u8> {
 
 pub fn build_print_packets(buffer: &[u8], data_length: usize) -> Vec<Vec<u8>> {
     let mut num_packets = buffer.len() / data_length;
-    if num_packets % 2 != 0 {
+    if !num_packets.is_multiple_of(2) {
         num_packets -= 1;
     }
 
@@ -232,7 +232,9 @@ mod tests {
 
     #[test]
     fn parses_real_status_heartbeat() {
-        let raw = [0x5a, 0x02, 0x64, 0x00, 0x00, 0x00, 0x00, 0x03, 0x02, 0xff, 0x23, 0x23];
+        let raw = [
+            0x5a, 0x02, 0x64, 0x00, 0x00, 0x00, 0x00, 0x03, 0x02, 0xff, 0x23, 0x23,
+        ];
         match parse_notification(&raw) {
             Some(TronicEvent::Status(s)) => {
                 assert_eq!(s.battery, 100);

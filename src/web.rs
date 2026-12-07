@@ -225,7 +225,8 @@ async fn spawn_print_job(state: AppState, bin: BinaryImage, opts: PrintOptions) 
     let events_tx = state.events_tx.clone();
     let active_cancel = state.active_cancel.clone();
     tokio::spawn(async move {
-        let res = ble::print_image_with_progress(&bin, &opts, Some(events_tx.clone()), cancel).await;
+        let res =
+            ble::print_image_with_progress(&bin, &opts, Some(events_tx.clone()), cancel).await;
         {
             let mut guard = active_cancel.lock().await;
             *guard = None;
@@ -321,7 +322,10 @@ async fn parse_upload(mut multipart: Multipart) -> Result<ParsedUpload, Response
         match name.as_str() {
             "image" => {
                 let bytes = field.bytes().await.map_err(|e| {
-                    json_error(StatusCode::BAD_REQUEST, format!("failed reading image: {e}"))
+                    json_error(
+                        StatusCode::BAD_REQUEST,
+                        format!("failed reading image: {e}"),
+                    )
                 })?;
                 image_bytes = Some(bytes.to_vec());
             }
@@ -366,12 +370,24 @@ async fn parse_upload(mut multipart: Multipart) -> Result<ParsedUpload, Response
                 }
             }
             "pad_top" => {
-                if let Ok(v) = field.text().await.unwrap_or_default().trim().parse::<usize>() {
+                if let Ok(v) = field
+                    .text()
+                    .await
+                    .unwrap_or_default()
+                    .trim()
+                    .parse::<usize>()
+                {
                     img_opts.pad_top = v.min(400);
                 }
             }
             "pad_bottom" => {
-                if let Ok(v) = field.text().await.unwrap_or_default().trim().parse::<usize>() {
+                if let Ok(v) = field
+                    .text()
+                    .await
+                    .unwrap_or_default()
+                    .trim()
+                    .parse::<usize>()
+                {
                     img_opts.pad_bottom = v.min(400);
                 }
             }
@@ -548,8 +564,10 @@ mod tests {
             ("cut_line", "true"),
         ] {
             body.extend_from_slice(
-                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n")
-                    .as_bytes(),
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                )
+                .as_bytes(),
             );
         }
         body.extend_from_slice(

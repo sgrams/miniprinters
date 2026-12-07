@@ -134,7 +134,10 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                         .rssi
                         .map(|r| format!("{r} dBm"))
                         .unwrap_or_else(|| "n/a".into());
-                    println!("{} | {} | {} | {} | {}", p.id, p.name, p.protocol, p.address, rssi);
+                    println!(
+                        "{} | {} | {} | {} | {}",
+                        p.id, p.name, p.protocol, p.address, rssi
+                    );
                 }
             }
             Ok(())
