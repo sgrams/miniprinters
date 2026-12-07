@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>miniprinters — Thermal BLE Printer WebUI</title>
+  <title>miniprinters — Thermal BLE Printer Studio</title>
   <style>
     :root {
-      --bg: #0f1115;
-      --panel: #171a21;
-      --panel-border: #262b36;
-      --text: #e8ecf1;
-      --muted: #9aa4b2;
+      --bg: #0d1016;
+      --panel: #151922;
+      --panel-2: #1c2230;
+      --border: #272f40;
+      --text: #eaf0f7;
+      --muted: #93a0b4;
       --accent: #4f8cff;
-      --accent-hover: #3b78eb;
-      --success: #2ecc71;
+      --accent-hover: #3a77eb;
+      --ok: #2ecc71;
+      --warn: #f39c12;
       --danger: #e74c3c;
       --radius: 12px;
     }
@@ -26,145 +28,298 @@
       min-height: 100vh;
     }
     header {
-      padding: 18px 24px;
-      border-bottom: 1px solid var(--panel-border);
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
-    header h1 {
-      margin: 0;
-      font-size: 1.15rem;
-      letter-spacing: 0.02em;
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.02em; }
+    .brand span { font-size: 0.8rem; color: var(--muted); }
+    .telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 0.8rem;
     }
-    header span {
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.ok { border-color: rgba(46,204,113,0.45); color: #9bf0be; }
+    .pill.warn { border-color: rgba(243,156,18,0.5); color: #f9d18b; }
+    .pill.err { border-color: rgba(231,76,60,0.55); color: #f6a59c; }
+
+    .printer-bar {
+      max-width: 1320px;
+      margin: 16px auto 0;
+      padding: 0 20px;
+    }
+    .printer-bar-inner {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .printer-bar-inner select,
+    .printer-bar-inner input[type="text"] {
+      flex: 1 1 200px;
+      min-width: 170px;
+    }
+    .printer-bar-inner .mini-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       font-size: 0.82rem;
       color: var(--muted);
     }
+    .printer-bar-inner .mini-ctrl input[type="range"] { width: 82px; }
+
+    .tabs {
+      max-width: 1320px;
+      margin: 14px auto 0;
+      padding: 0 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .tab-btn {
+      background: var(--panel);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 14px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      background: rgba(255,255,255,0.18);
+    }
+
     main {
-      max-width: 1080px;
-      margin: 0 auto;
-      padding: 24px;
+      max-width: 1320px;
+      margin: 14px auto 32px;
+      padding: 0 20px;
       display: grid;
-      grid-template-columns: 380px 1fr;
-      gap: 24px;
+      grid-template-columns: 440px 1fr;
+      gap: 20px;
       align-items: start;
     }
-    @media (max-width: 840px) {
+    @media (max-width: 960px) {
       main { grid-template-columns: 1fr; }
     }
     .card {
       background: var(--panel);
-      border: 1px solid var(--panel-border);
+      border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 18px;
     }
     .card h2 {
-      margin: 0 0 14px;
-      font-size: 0.95rem;
+      margin: 0 0 12px;
+      font-size: 0.96rem;
       font-weight: 600;
-      color: var(--text);
     }
-    .dropzone {
-      border: 2px dashed var(--panel-border);
-      border-radius: 10px;
-      padding: 22px 14px;
-      text-align: center;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-      margin-bottom: 16px;
-    }
-    .dropzone.dragover {
-      border-color: var(--accent);
-      background: rgba(79, 140, 255, 0.08);
-    }
-    .dropzone p { margin: 4px 0; font-size: 0.9rem; }
-    .dropzone small { color: var(--muted); font-size: 0.78rem; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
     label {
       display: block;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       color: var(--muted);
-      margin: 12px 0 6px;
+      margin: 10px 0 5px;
     }
-    select, input[type="text"], input[type="number"] {
+    .range-val { float: right; color: var(--text); font-weight: 600; }
+    select, input[type="text"], input[type="password"], input[type="number"], textarea {
       width: 100%;
-      padding: 9px 10px;
-      background: #0f1115;
+      padding: 8px 10px;
+      background: var(--bg);
       color: var(--text);
-      border: 1px solid var(--panel-border);
+      border: 1px solid var(--border);
       border-radius: 8px;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
+      font-family: inherit;
     }
+    textarea { resize: vertical; min-height: 110px; line-height: 1.45; }
     input[type="range"] { width: 100%; accent-color: var(--accent); }
-    .row {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
+    .row { display: flex; gap: 8px; align-items: center; }
     .row > * { flex: 1; }
-    .row > button { flex: 0 0 auto; }
+    .row > button, .row > .fit { flex: 0 0 auto; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .check-row {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 0.84rem;
+      color: var(--text);
+      flex-wrap: wrap;
+    }
+    .check-row label {
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
     button {
       background: var(--accent);
       color: #fff;
       border: none;
       border-radius: 8px;
-      padding: 10px 14px;
-      font-size: 0.9rem;
+      padding: 8px 13px;
+      font-size: 0.86rem;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s, opacity 0.15s;
+      transition: background 0.14s, opacity 0.14s;
     }
     button:hover:not(:disabled) { background: var(--accent-hover); }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.secondary {
-      background: #232834;
+      background: var(--panel-2);
       color: var(--text);
-      border: 1px solid var(--panel-border);
+      border: 1px solid var(--border);
     }
-    button.secondary:hover:not(:disabled) { background: #2c3342; }
-    .print-btn {
-      width: 100%;
-      margin-top: 18px;
-      padding: 12px;
-      font-size: 0.98rem;
+    button.secondary:hover:not(:disabled) { background: #262f42; }
+    button.danger { background: var(--danger); }
+    button.danger:hover:not(:disabled) { background: #c93b2b; }
+    button.small { padding: 5px 9px; font-size: 0.78rem; }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 18px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
     }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(79, 140, 255, 0.08);
+    }
+    .dropzone p { margin: 4px 0; font-size: 0.88rem; }
+    .dropzone small { color: var(--muted); font-size: 0.76rem; }
+
+    .crop-box {
+      margin-top: 10px;
+      position: relative;
+      display: none;
+      background: #090b0f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      text-align: center;
+    }
+    .crop-box.open { display: block; }
+    .crop-box canvas {
+      max-width: 100%;
+      max-height: 260px;
+      display: block;
+      margin: 0 auto;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .actions-bar {
+      display: flex;
+      gap: 8px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+    .actions-bar .primary-print { flex: 1 1 160px; padding: 11px 14px; font-size: 0.94rem; }
+
+    .progress-wrap {
+      margin-top: 12px;
+      display: none;
+    }
+    .progress-wrap.active { display: block; }
+    .progress-track {
+      height: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), #74b0ff);
+      transition: width 0.15s;
+    }
+    .progress-label {
+      margin-top: 5px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
     .status {
-      margin-top: 14px;
+      margin-top: 12px;
       padding: 10px 12px;
       border-radius: 8px;
-      font-size: 0.84rem;
-      line-height: 1.4;
-      background: #11141a;
-      border: 1px solid var(--panel-border);
+      font-size: 0.82rem;
+      line-height: 1.42;
+      background: var(--bg);
+      border: 1px solid var(--border);
       color: var(--muted);
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .status.ok { border-color: rgba(46, 204, 113, 0.5); color: #9bf0be; }
-    .status.err { border-color: rgba(231, 76, 60, 0.5); color: #f6a59c; }
-    .preview-wrap {
+    .status.ok { border-color: rgba(46,204,113,0.45); color: #9bf0be; }
+    .status.err { border-color: rgba(231,76,60,0.5); color: #f6a59c; }
+
+    .preview-header {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-    .preview-meta {
-      width: 100%;
-      display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       margin-bottom: 14px;
-      font-size: 0.82rem;
-      color: var(--muted);
+    }
+    .preview-header strong { font-size: 0.95rem; }
+    .preview-meta { font-size: 0.8rem; color: var(--muted); }
+    .paper-stage {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 14px;
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 260px;
+      overflow-x: auto;
     }
     .paper {
       background: #fff;
-      padding: 18px 14px;
-      border-radius: 4px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-      max-width: 100%;
-      min-width: 300px;
-      min-height: 180px;
+      padding: 16px 12px;
+      border-radius: 3px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      min-width: 280px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -178,185 +333,1368 @@
     }
     .placeholder {
       color: #666;
-      font-size: 0.86rem;
+      font-size: 0.85rem;
       text-align: center;
-      padding: 32px 16px;
+      padding: 36px 20px;
     }
-    .range-val {
-      float: right;
-      color: var(--text);
+
+    .compare-grid {
+      display: none;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      width: 100%;
+    }
+    .compare-grid.open { display: grid; }
+    @media (max-width: 640px) {
+      .compare-grid { grid-template-columns: 1fr; }
+    }
+    .compare-item {
+      background: var(--panel-2);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 0.15s;
+    }
+    .compare-item.selected, .compare-item:hover { border-color: var(--accent); }
+    .compare-item span {
+      display: block;
+      font-size: 0.8rem;
       font-weight: 600;
+      margin-bottom: 8px;
+      color: var(--text);
     }
+    .compare-item img {
+      background: #fff;
+      padding: 6px;
+      border-radius: 4px;
+      width: 100%;
+      max-width: 280px;
+      height: auto;
+      image-rendering: pixelated;
+    }
+
+    .block-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-top: 8px;
+    }
+    .block-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .block-head .btns { display: flex; gap: 4px; }
+
+    .list-item {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+    .list-item img {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      background: #fff;
+      border-radius: 4px;
+      padding: 2px;
+      image-rendering: pixelated;
+      flex: 0 0 auto;
+    }
+    .list-item .info {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.8rem;
+    }
+    .list-item .info strong {
+      display: block;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .list-item .info span { color: var(--muted); font-size: 0.74rem; }
+    .list-item .btns { display: flex; gap: 5px; flex: 0 0 auto; }
   </style>
 </head>
 <body>
   <header>
-    <h1>miniprinters</h1>
-    <span>TRONIC Thermo Printer &amp; Classic Cat Printer BLE WebUI</span>
+    <div class="brand">
+      <h1>miniprinters</h1>
+      <span>TRONIC Thermo Printer &amp; Classic Cat Printer Studio</span>
+    </div>
+    <div class="telemetry">
+      <span id="ssePill" class="pill">SSE: connecting</span>
+      <span id="battPill" class="pill">Battery: &mdash;</span>
+      <span id="paperPill" class="pill">Paper: &mdash;</span>
+      <span id="tempPill" class="pill">Head: &mdash;</span>
+    </div>
   </header>
+
+  <section class="printer-bar">
+    <div class="printer-bar-inner">
+      <select id="deviceSelect" title="BLE Printer">
+        <option value="">Auto-discover (TRONIC / Cat Printer)</option>
+      </select>
+      <input id="deviceCustom" type="text" placeholder="Manual name / UUID / MAC (optional)" />
+      <button id="scanBtn" class="secondary" type="button">Scan BLE</button>
+      <div class="mini-ctrl" title="TRONIC Print Density (0-6)">
+        <span>Density</span>
+        <input id="density" type="range" min="0" max="6" step="1" value="4" />
+        <strong id="densityVal">4</strong>
+      </div>
+      <div class="mini-ctrl" title="Extra paper feed after print">
+        <span>Feed</span>
+        <input id="feed" type="range" min="0" max="120" step="5" value="0" />
+        <strong id="feedVal">0</strong>
+      </div>
+      <button id="feedBtn" class="secondary" type="button">Feed Paper</button>
+      <button id="testPageBtn" class="secondary" type="button">Test Page</button>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="image" type="button">Image</button>
+    <button class="tab-btn" data-tab="note" type="button">Text / Note</button>
+    <button class="tab-btn" data-tab="codes" type="button">QR / Barcode</button>
+    <button class="tab-btn" data-tab="builder" type="button">Templates &amp; Blocks</button>
+    <button class="tab-btn" data-tab="queue" type="button">Queue &amp; History<span id="queueBadge" class="badge">0</span></button>
+  </nav>
 
   <main>
     <section class="card">
-      <h2>Print Settings</h2>
+      <!-- TAB 1: IMAGE -->
+      <div id="tab-image" class="tab-panel active">
+        <h2>Image &amp; Pre-Processing</h2>
+        <div id="dropzone" class="dropzone">
+          <input id="fileInput" type="file" accept="image/*" hidden />
+          <p id="fileName">Drop image, click to browse, or paste (Ctrl/Cmd+V)</p>
+          <small>PNG, JPEG, WebP, GIF, BMP &mdash; auto-resized to 384 px</small>
+        </div>
 
-      <div id="dropzone" class="dropzone">
-        <input id="fileInput" type="file" accept="image/*" hidden />
-        <p id="fileName">Drop an image here, click to browse, or paste (Ctrl/Cmd+V)</p>
-        <small>PNG, JPEG, WebP, GIF, BMP &mdash; auto-resized to 384 px</small>
-      </div>
-
-      <label for="algo">Binarization / Dithering</label>
-      <select id="algo">
-        <option value="floyd-steinberg" selected>Floyd-Steinberg (default)</option>
-        <option value="atkinson">Atkinson</option>
-        <option value="halftone">Halftone</option>
-        <option value="mean-threshold">Mean Threshold</option>
-        <option value="none">None (384 px exact)</option>
-      </select>
-
-      <label for="deviceSelect">BLE Printer</label>
-      <div class="row">
-        <select id="deviceSelect">
-          <option value="">Auto-discover (TRONIC / Cat Printer)</option>
+        <label for="algo">Binarization / Dithering</label>
+        <select id="algo">
+          <option value="floyd-steinberg">Floyd-Steinberg (default)</option>
+          <option value="atkinson">Atkinson</option>
+          <option value="halftone">Halftone</option>
+          <option value="mean-threshold">Mean Threshold</option>
+          <option value="none">None (384 px exact)</option>
         </select>
-        <button id="scanBtn" class="secondary" type="button">Scan</button>
+
+        <div class="grid2">
+          <div>
+            <label for="brightness">Brightness <span id="brightnessVal" class="range-val">0</span></label>
+            <input id="brightness" type="range" min="-100" max="100" step="2" value="0" />
+          </div>
+          <div>
+            <label for="contrast">Contrast <span id="contrastVal" class="range-val">0</span></label>
+            <input id="contrast" type="range" min="-100" max="100" step="2" value="0" />
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div>
+            <label for="gamma">Gamma <span id="gammaVal" class="range-val">1.0</span></label>
+            <input id="gamma" type="range" min="0.3" max="2.5" step="0.05" value="1.0" />
+          </div>
+          <div>
+            <label>Rotate</label>
+            <div class="row">
+              <button id="rotLeftBtn" class="secondary small" type="button">-90&deg;</button>
+              <button id="rotRightBtn" class="secondary small" type="button">+90&deg;</button>
+              <span id="rotVal" class="fit" style="font-size:0.8rem;color:var(--muted)">0&deg;</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div>
+            <label for="padTop">Top Margin <span id="padTopVal" class="range-val">0 px</span></label>
+            <input id="padTop" type="range" min="0" max="120" step="4" value="0" />
+          </div>
+          <div>
+            <label for="padBottom">Bottom Margin <span id="padBottomVal" class="range-val">0 px</span></label>
+            <input id="padBottom" type="range" min="0" max="120" step="4" value="0" />
+          </div>
+        </div>
+
+        <div class="check-row">
+          <label><input id="invert" type="checkbox" /> Invert</label>
+          <label><input id="cutLine" type="checkbox" /> Dashed Cut Line</label>
+          <button id="toggleCropBtn" class="secondary small" type="button">Crop Image</button>
+          <button id="clearCropBtn" class="secondary small" type="button" style="display:none">Clear Crop</button>
+          <button id="resetImgBtn" class="secondary small" type="button">Reset</button>
+        </div>
+
+        <div id="cropBox" class="crop-box">
+          <canvas id="cropCanvas"></canvas>
+          <small style="display:block;padding:4px;color:var(--muted)">Drag on image to select crop region</small>
+        </div>
       </div>
 
-      <label for="deviceCustom">Or manual name / UUID / MAC (optional)</label>
-      <input id="deviceCustom" type="text" placeholder="e.g. Thermo Printer or UUID" />
+      <!-- TAB 2: TEXT / NOTE -->
+      <div id="tab-note" class="tab-panel">
+        <h2>Text, Note &amp; Checklist Composer</h2>
+        <label for="noteTitle">Header / Title (optional)</label>
+        <input id="noteTitle" type="text" placeholder="e.g. Shopping List" />
 
-      <label for="density">
-        Print Density (TRONIC 0&ndash;6)
-        <span id="densityVal" class="range-val">4</span>
-      </label>
-      <input id="density" type="range" min="0" max="6" step="1" value="4" />
+        <label for="noteBody">Body (supports <code>- [ ]</code> checkboxes &amp; <code># Heading</code>)</label>
+        <textarea id="noteBody" placeholder="- [ ] Milk&#10;- [ ] Coffee beans&#10;- [x] Thermal paper rolls"></textarea>
 
-      <label for="feed">
-        Extra Paper Feed (0&ndash;255)
-        <span id="feedVal" class="range-val">0</span>
-      </label>
-      <input id="feed" type="range" min="0" max="120" step="5" value="0" />
+        <div class="grid2">
+          <div>
+            <label for="noteSize">Font Size <span id="noteSizeVal" class="range-val">24 px</span></label>
+            <input id="noteSize" type="range" min="14" max="44" step="2" value="24" />
+          </div>
+          <div>
+            <label for="noteAlign">Alignment</label>
+            <select id="noteAlign">
+              <option value="left">Left</option>
+              <option value="center">Center</option>
+              <option value="right">Right</option>
+            </select>
+          </div>
+        </div>
 
-      <button id="printBtn" class="print-btn" type="button" disabled>Print Image</button>
+        <div class="grid2">
+          <div>
+            <label for="noteBorder">Border Style</label>
+            <select id="noteBorder">
+              <option value="none">None</option>
+              <option value="solid">Solid Box</option>
+              <option value="double">Double Box</option>
+              <option value="dashed">Dashed Box</option>
+            </select>
+          </div>
+          <div class="check-row" style="margin-top:26px">
+            <label><input id="noteTimestamp" type="checkbox" checked /> Timestamp</label>
+            <label><input id="noteCutLine" type="checkbox" checked /> Cut Line</label>
+          </div>
+        </div>
+      </div>
 
-      <div id="status" class="status">Select an image to preview.</div>
+      <!-- TAB 3: QR / BARCODE -->
+      <div id="tab-codes" class="tab-panel">
+        <h2>QR Code &amp; Barcode Generator</h2>
+        <label for="codeType">Code Type</label>
+        <select id="codeType">
+          <option value="qr-text">QR Code — URL / Plain Text</option>
+          <option value="qr-wifi">QR Code — Wi-Fi Login</option>
+          <option value="qr-vcard">QR Code — Contact (vCard)</option>
+          <option value="code128">Barcode — Code 128B</option>
+        </select>
+
+        <div id="codeFieldsText">
+          <label for="codeText">Content</label>
+          <textarea id="codeText" style="min-height:70px" placeholder="https://example.com or any text"></textarea>
+        </div>
+
+        <div id="codeFieldsWifi" style="display:none">
+          <label for="wifiSsid">Network Name (SSID)</label>
+          <input id="wifiSsid" type="text" placeholder="MyWiFi" />
+          <label for="wifiPass">Password</label>
+          <input id="wifiPass" type="text" placeholder="password123" />
+          <label for="wifiSec">Security</label>
+          <select id="wifiSec">
+            <option value="WPA">WPA / WPA2 / WPA3</option>
+            <option value="WEP">WEP</option>
+            <option value="nopass">Open (No Password)</option>
+          </select>
+        </div>
+
+        <div id="codeFieldsVcard" style="display:none">
+          <label for="vcName">Full Name</label>
+          <input id="vcName" type="text" placeholder="Jane Doe" />
+          <label for="vcPhone">Phone</label>
+          <input id="vcPhone" type="text" placeholder="+48 600 000 000" />
+          <label for="vcEmail">Email</label>
+          <input id="vcEmail" type="text" placeholder="jane@example.com" />
+        </div>
+
+        <div id="codeFieldsHeight" style="display:none">
+          <label for="bcHeight">Bar Height <span id="bcHeightVal" class="range-val">84 px</span></label>
+          <input id="bcHeight" type="range" min="48" max="180" step="4" value="84" />
+        </div>
+
+        <label for="codeCaption">Caption Underneath (optional)</label>
+        <input id="codeCaption" type="text" placeholder="Scan to connect!" />
+
+        <div class="actions-bar" style="margin-top:12px">
+          <button id="renderCodeBtn" class="secondary" type="button">Generate Preview</button>
+        </div>
+      </div>
+
+      <!-- TAB 4: TEMPLATES & MULTI-BLOCK BUILDER -->
+      <div id="tab-builder" class="tab-panel">
+        <h2>Receipt / Template Builder</h2>
+        <div class="row">
+          <select id="presetSelect">
+            <option value="">Load preset or saved template...</option>
+            <option value="preset:todo">Preset: Daily To-Do List</option>
+            <option value="preset:pantry">Preset: Pantry Jar Label</option>
+            <option value="preset:wifi">Preset: Guest Wi-Fi Card</option>
+            <option value="preset:receipt">Preset: Mini Receipt / Note</option>
+          </select>
+          <button id="loadPresetBtn" class="secondary small" type="button">Load</button>
+        </div>
+
+        <div class="row" style="margin-top:8px">
+          <input id="tplName" type="text" placeholder="Template name to save..." />
+          <button id="saveTplBtn" class="secondary small" type="button">Save</button>
+          <button id="delTplBtn" class="secondary small" type="button">Delete</button>
+        </div>
+
+        <label>Add Block</label>
+        <div class="row" style="flex-wrap:wrap">
+          <button class="secondary small add-block" data-kind="header" type="button">+ Header</button>
+          <button class="secondary small add-block" data-kind="text" type="button">+ Text / List</button>
+          <button class="secondary small add-block" data-kind="qr" type="button">+ QR</button>
+          <button class="secondary small add-block" data-kind="barcode" type="button">+ Barcode</button>
+          <button class="secondary small add-block" data-kind="divider" type="button">+ Divider</button>
+          <button class="secondary small add-block" data-kind="timestamp" type="button">+ Timestamp</button>
+        </div>
+
+        <div id="blocksContainer"></div>
+      </div>
+
+      <!-- TAB 5: QUEUE & HISTORY -->
+      <div id="tab-queue" class="tab-panel">
+        <h2>Print Queue</h2>
+        <div class="row">
+          <button id="printQueueBtn" type="button">Print All Queued</button>
+          <button id="clearQueueBtn" class="secondary small" type="button">Clear Queue</button>
+        </div>
+        <div id="queueList"></div>
+
+        <h2 style="margin-top:20px">Recent Print History</h2>
+        <div class="row">
+          <span style="font-size:0.78rem;color:var(--muted)">Saved locally in browser</span>
+          <button id="clearHistBtn" class="secondary small" type="button">Clear History</button>
+        </div>
+        <div id="historyList"></div>
+      </div>
+
+      <!-- SHARED PRINT ACTIONS & LIVE PROGRESS -->
+      <div class="actions-bar">
+        <button id="printBtn" class="primary-print" type="button" disabled>Print Now</button>
+        <button id="addQueueBtn" class="secondary" type="button" disabled>+ Queue</button>
+        <button id="cancelBtn" class="danger" type="button" style="display:none">Stop</button>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap">
+        <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+        <div class="progress-label">
+          <span id="progressStage">Printing...</span>
+          <span id="progressCount">0%</span>
+        </div>
+      </div>
+
+      <div id="status" class="status">Select an image, write a note, or generate a code to preview.</div>
     </section>
 
-    <section class="card preview-wrap">
-      <div class="preview-meta">
-        <strong>1-bit Thermal Preview</strong>
-        <span id="dims">&mdash;</span>
+    <section class="card">
+      <div class="preview-header">
+        <div>
+          <strong>1-bit Thermal Preview</strong>
+          <div id="dims" class="preview-meta">&mdash;</div>
+        </div>
+        <div class="row fit">
+          <button id="compareBtn" class="secondary small" type="button" disabled>Compare All Dithers</button>
+          <button id="previewTestBtn" class="secondary small" type="button">Preview Test Strip</button>
+        </div>
       </div>
-      <div class="paper">
-        <img id="previewImg" alt="Thermal preview" hidden />
-        <div id="placeholder" class="placeholder">No image selected yet</div>
+
+      <div class="paper-stage">
+        <div id="singlePaper" class="paper">
+          <img id="previewImg" alt="Thermal preview" hidden />
+          <div id="placeholder" class="placeholder">No preview yet &mdash; upload an image or switch tabs to compose</div>
+        </div>
+        <div id="compareGrid" class="compare-grid"></div>
       </div>
     </section>
   </main>
 
   <script>
-    const dropzone = document.getElementById('dropzone');
-    const fileInput = document.getElementById('fileInput');
-    const fileName = document.getElementById('fileName');
-    const algoEl = document.getElementById('algo');
-    const deviceSelect = document.getElementById('deviceSelect');
-    const deviceCustom = document.getElementById('deviceCustom');
-    const scanBtn = document.getElementById('scanBtn');
-    const densityEl = document.getElementById('density');
-    const densityVal = document.getElementById('densityVal');
-    const feedEl = document.getElementById('feed');
-    const feedVal = document.getElementById('feedVal');
-    const printBtn = document.getElementById('printBtn');
-    const statusEl = document.getElementById('status');
-    const previewImg = document.getElementById('previewImg');
-    const placeholder = document.getElementById('placeholder');
-    const dimsEl = document.getElementById('dims');
+    const $ = (id) => document.getElementById(id);
+    const STORAGE_SETTINGS = 'miniprinters_settings_v1';
+    const STORAGE_HISTORY = 'miniprinters_history_v1';
+    const STORAGE_TEMPLATES = 'miniprinters_templates_v1';
 
-    let selectedFile = null;
-    let previewUrl = null;
+    let activeTab = 'image';
+    let sourceImageFile = null;
+    let sourceImageBitmap = null;
+    let cropRect = null; // [x, y, w, h] normalized 0..1
+    let rotation = 0;
+
+    let currentPrintBlob = null; // PNG blob ready to send to printer (or previewed)
+    let currentPrintRaw = false; // true = already 384px 1-bit PNG (send with algo=none)
+    let currentLabel = 'Untitled';
+    let currentPreviewUrl = null;
+    let compareOpen = false;
+    let isPrinting = false;
+    let printQueue = [];
+    let printResolve = null;
+
+    // --- Persistent Settings ---
+    function loadSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || '{}');
+        if (s.algo) $('algo').value = s.algo;
+        if (s.density != null) { $('density').value = s.density; $('densityVal').textContent = s.density; }
+        if (s.feed != null) { $('feed').value = s.feed; $('feedVal').textContent = s.feed; }
+        if (s.deviceCustom) $('deviceCustom').value = s.deviceCustom;
+        if (s.brightness != null) { $('brightness').value = s.brightness; $('brightnessVal').textContent = s.brightness; }
+        if (s.contrast != null) { $('contrast').value = s.contrast; $('contrastVal').textContent = s.contrast; }
+        if (s.gamma != null) { $('gamma').value = s.gamma; $('gammaVal').textContent = Number(s.gamma).toFixed(2); }
+        if (s.padTop != null) { $('padTop').value = s.padTop; $('padTopVal').textContent = s.padTop + ' px'; }
+        if (s.padBottom != null) { $('padBottom').value = s.padBottom; $('padBottomVal').textContent = s.padBottom + ' px'; }
+        if (s.cutLine != null) $('cutLine').checked = !!s.cutLine;
+        if (s.invert != null) $('invert').checked = !!s.invert;
+      } catch {}
+    }
+    function saveSettings() {
+      const s = {
+        algo: $('algo').value,
+        density: $('density').value,
+        feed: $('feed').value,
+        deviceCustom: $('deviceCustom').value,
+        brightness: $('brightness').value,
+        contrast: $('contrast').value,
+        gamma: $('gamma').value,
+        padTop: $('padTop').value,
+        padBottom: $('padBottom').value,
+        cutLine: $('cutLine').checked,
+        invert: $('invert').checked,
+      };
+      localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(s));
+    }
 
     function setStatus(msg, cls = '') {
-      statusEl.textContent = msg;
-      statusEl.className = 'status' + (cls ? ' ' + cls : '');
+      $('status').textContent = msg;
+      $('status').className = 'status' + (cls ? ' ' + cls : '');
     }
 
-    function selectFile(file) {
-      if (!file) return;
-      selectedFile = file;
-      fileName.textContent = file.name || 'Pasted image';
-      printBtn.disabled = false;
-      updatePreview();
+    function getTargetDevice() {
+      return $('deviceCustom').value.trim() || $('deviceSelect').value || '';
     }
 
-    async function updatePreview() {
-      if (!selectedFile) return;
-      setStatus('Generating 1-bit preview...');
+    function showPreviewBlob(blob, w, h, mm, label, rawReady = false) {
+      currentPrintBlob = blob;
+      currentPrintRaw = rawReady;
+      currentLabel = label || 'Print';
+      if (currentPreviewUrl) URL.revokeObjectURL(currentPreviewUrl);
+      currentPreviewUrl = URL.createObjectURL(blob);
+      $('previewImg').src = currentPreviewUrl;
+      $('previewImg').hidden = false;
+      $('placeholder').hidden = true;
+      const mmText = mm ? ` • ~${mm} mm` : (h ? ` • ~${(h / 8).toFixed(1)} mm` : '');
+      $('dims').textContent = `${w || 384} × ${h || '?'} px${mmText}`;
+      $('printBtn').disabled = isPrinting;
+      $('addQueueBtn').disabled = false;
+      $('compareBtn').disabled = !sourceImageFile || activeTab !== 'image';
+    }
+
+    // --- SSE Live Progress & Telemetry ---
+    function connectSSE() {
+      const es = new EventSource('/api/print/events');
+      es.onopen = () => {
+        $('ssePill').textContent = 'SSE: live';
+        $('ssePill').className = 'pill ok';
+      };
+      es.onerror = () => {
+        $('ssePill').textContent = 'SSE: reconnecting';
+        $('ssePill').className = 'pill warn';
+      };
+      es.onmessage = (e) => {
+        let ev;
+        try { ev = JSON.parse(e.data); } catch { return; }
+        if (ev.type === 'stage') {
+          $('progressWrap').classList.add('active');
+          $('progressStage').textContent = ev.message;
+          setStatus(ev.message);
+        } else if (ev.type === 'status') {
+          const st = ev.status;
+          $('battPill').textContent = `Battery: ${st.battery}%`;
+          $('battPill').className = 'pill ' + (st.is_low_battery ? 'err' : 'ok');
+          $('paperPill').textContent = st.has_paper ? 'Paper: OK' : 'Paper: OUT';
+          $('paperPill').className = 'pill ' + (st.has_paper ? 'ok' : 'err');
+          $('tempPill').textContent = st.is_hot ? 'Head: HOT' : 'Head: OK';
+          $('tempPill').className = 'pill ' + (st.is_hot ? 'err' : 'ok');
+        } else if (ev.type === 'progress') {
+          $('progressWrap').classList.add('active');
+          const pct = ev.total > 0 ? Math.round((Math.max(ev.done, ev.sent) / ev.total) * 100) : 0;
+          $('progressFill').style.width = pct + '%';
+          $('progressCount').textContent = `${ev.done || ev.sent}/${ev.total} (${pct}%)`;
+        } else if (ev.type === 'completed') {
+          const r = ev.report;
+          $('progressFill').style.width = '100%';
+          $('progressStage').textContent = 'Complete';
+          $('progressCount').textContent = '100%';
+          finishPrintUI();
+          const batt = r.status ? ` | battery: ${r.status.battery}%` : '';
+          setStatus(`Printed to ${r.device_name} (${r.protocol}) — ${r.width}×${r.height} px, ${r.packets} packets${batt}`, 'ok');
+          if (printResolve) { const fn = printResolve; printResolve = null; fn(true); }
+        } else if (ev.type === 'cancelled') {
+          finishPrintUI();
+          setStatus(ev.message || 'Print cancelled.', 'err');
+          if (printResolve) { const fn = printResolve; printResolve = null; fn(false); }
+        } else if (ev.type === 'error') {
+          finishPrintUI();
+          setStatus('Print failed: ' + ev.message, 'err');
+          if (printResolve) { const fn = printResolve; printResolve = null; fn(false); }
+        }
+      };
+    }
+
+    function startPrintUI() {
+      isPrinting = true;
+      $('printBtn').disabled = true;
+      $('printBtn').textContent = 'Printing...';
+      $('cancelBtn').style.display = 'inline-block';
+      $('progressWrap').classList.add('active');
+      $('progressFill').style.width = '0%';
+      $('progressCount').textContent = '0%';
+    }
+    function finishPrintUI() {
+      isPrinting = false;
+      $('printBtn').disabled = !currentPrintBlob;
+      $('printBtn').textContent = 'Print Now';
+      $('cancelBtn').style.display = 'none';
+    }
+
+    // --- Tabs ---
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        activeTab = btn.dataset.tab;
+        $('tab-' + activeTab).classList.add('active');
+        if (compareOpen && activeTab !== 'image') toggleCompare(false);
+        if (activeTab === 'note') renderNotePreview();
+        else if (activeTab === 'builder') renderBlocksPreview();
+        else if (activeTab === 'image' && sourceImageFile) updateImagePreview();
+      });
+    });
+
+    // --- Tab 1: Image + Preprocessing + Interactive Crop ---
+    function buildImageFormData(algoOverride = null) {
       const fd = new FormData();
-      fd.append('image', selectedFile);
-      fd.append('algo', algoEl.value);
+      fd.append('image', sourceImageFile);
+      fd.append('algo', algoOverride || $('algo').value);
+      fd.append('brightness', $('brightness').value);
+      fd.append('contrast', $('contrast').value);
+      fd.append('gamma', $('gamma').value);
+      fd.append('invert', $('invert').checked ? 'true' : 'false');
+      fd.append('rotate', String(rotation));
+      fd.append('pad_top', $('padTop').value);
+      fd.append('pad_bottom', $('padBottom').value);
+      fd.append('cut_line', $('cutLine').checked ? 'true' : 'false');
+      if (cropRect) fd.append('crop', cropRect.map((v) => v.toFixed(4)).join(','));
+      return fd;
+    }
 
+    let previewTimer = null;
+    function scheduleImagePreview() {
+      saveSettings();
+      if (!sourceImageFile) return;
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(() => {
+        if (compareOpen) renderCompareAll();
+        else updateImagePreview();
+      }, 120);
+    }
+
+    async function updateImagePreview() {
+      if (!sourceImageFile) return;
+      setStatus('Generating 1-bit preview...');
       try {
-        const res = await fetch('/api/preview', { method: 'POST', body: fd });
+        const res = await fetch('/api/preview', { method: 'POST', body: buildImageFormData() });
         if (!res.ok) {
-          const text = await res.text();
-          setStatus('Preview error: ' + text, 'err');
+          let msg = await res.text();
+          try { msg = JSON.parse(msg).error || msg; } catch {}
+          setStatus('Preview error: ' + msg, 'err');
           return;
         }
-        const w = res.headers.get('X-Image-Width') || '?';
-        const h = res.headers.get('X-Image-Height') || '?';
+        const w = res.headers.get('X-Image-Width');
+        const h = res.headers.get('X-Image-Height');
+        const mm = res.headers.get('X-Paper-Mm');
         const blob = await res.blob();
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = URL.createObjectURL(blob);
-        previewImg.src = previewUrl;
-        previewImg.hidden = false;
-        placeholder.hidden = true;
-        dimsEl.textContent = `${w} × ${h} px`;
-        setStatus(`Preview ready (${w} × ${h} px, ${algoEl.value}).`);
+        showPreviewBlob(blob, w, h, mm, sourceImageFile.name || 'Image', true);
+        setStatus(`Preview ready (${w}×${h} px, ~${mm} mm, ${$('algo').value}).`);
       } catch (err) {
         setStatus('Preview failed: ' + err.message, 'err');
       }
     }
 
-    dropzone.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', () => selectFile(fileInput.files[0]));
-    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', (e) => {
+    async function selectImageFile(file) {
+      if (!file) return;
+      sourceImageFile = file;
+      cropRect = null;
+      $('clearCropBtn').style.display = 'none';
+      $('fileName').textContent = file.name || 'Pasted image';
+      try {
+        sourceImageBitmap = await createImageBitmap(file);
+        drawCropCanvas();
+      } catch {}
+      if (compareOpen) renderCompareAll();
+      else updateImagePreview();
+    }
+
+    $('dropzone').addEventListener('click', () => $('fileInput').click());
+    $('fileInput').addEventListener('change', () => selectImageFile($('fileInput').files[0]));
+    $('dropzone').addEventListener('dragover', (e) => { e.preventDefault(); $('dropzone').classList.add('dragover'); });
+    $('dropzone').addEventListener('dragleave', () => $('dropzone').classList.remove('dragover'));
+    $('dropzone').addEventListener('drop', (e) => {
       e.preventDefault();
-      dropzone.classList.remove('dragover');
-      selectFile(e.dataTransfer.files[0]);
+      $('dropzone').classList.remove('dragover');
+      selectImageFile(e.dataTransfer.files[0]);
     });
     window.addEventListener('paste', (e) => {
       for (const item of e.clipboardData?.items || []) {
         if (item.type.startsWith('image/')) {
-          selectFile(item.getAsFile());
+          document.querySelector('[data-tab="image"]').click();
+          selectImageFile(item.getAsFile());
           break;
         }
       }
     });
 
-    algoEl.addEventListener('change', updatePreview);
-    densityEl.addEventListener('input', () => { densityVal.textContent = densityEl.value; });
-    feedEl.addEventListener('input', () => { feedVal.textContent = feedEl.value; });
+    for (const [id, lbl, suffix] of [
+      ['brightness', 'brightnessVal', ''],
+      ['contrast', 'contrastVal', ''],
+      ['gamma', 'gammaVal', ''],
+      ['padTop', 'padTopVal', ' px'],
+      ['padBottom', 'padBottomVal', ' px'],
+    ]) {
+      $(id).addEventListener('input', () => {
+        $(lbl).textContent = (id === 'gamma' ? Number($(id).value).toFixed(2) : $(id).value) + suffix;
+        scheduleImagePreview();
+      });
+    }
+    ['algo', 'invert', 'cutLine'].forEach((id) => $(id).addEventListener('change', scheduleImagePreview));
+    $('rotLeftBtn').addEventListener('click', () => { rotation = (rotation + 270) % 360; $('rotVal').textContent = rotation + '°'; scheduleImagePreview(); });
+    $('rotRightBtn').addEventListener('click', () => { rotation = (rotation + 90) % 360; $('rotVal').textContent = rotation + '°'; scheduleImagePreview(); });
+    $('resetImgBtn').addEventListener('click', () => {
+      $('brightness').value = 0; $('brightnessVal').textContent = '0';
+      $('contrast').value = 0; $('contrastVal').textContent = '0';
+      $('gamma').value = 1.0; $('gammaVal').textContent = '1.00';
+      $('padTop').value = 0; $('padTopVal').textContent = '0 px';
+      $('padBottom').value = 0; $('padBottomVal').textContent = '0 px';
+      $('invert').checked = false;
+      $('cutLine').checked = false;
+      rotation = 0; $('rotVal').textContent = '0°';
+      cropRect = null; $('clearCropBtn').style.display = 'none';
+      drawCropCanvas();
+      scheduleImagePreview();
+    });
 
-    scanBtn.addEventListener('click', async () => {
-      scanBtn.disabled = true;
-      scanBtn.textContent = 'Scanning...';
+    // Interactive Crop Canvas
+    const cropCanvas = $('cropCanvas');
+    const cropCtx = cropCanvas.getContext('2d');
+    let cropDrag = null;
+    $('toggleCropBtn').addEventListener('click', () => {
+      $('cropBox').classList.toggle('open');
+      drawCropCanvas();
+    });
+    $('clearCropBtn').addEventListener('click', () => {
+      cropRect = null;
+      $('clearCropBtn').style.display = 'none';
+      drawCropCanvas();
+      scheduleImagePreview();
+    });
+    function drawCropCanvas() {
+      if (!sourceImageBitmap) return;
+      const maxW = 390, maxH = 250;
+      const scale = Math.min(maxW / sourceImageBitmap.width, maxH / sourceImageBitmap.height, 1);
+      cropCanvas.width = Math.round(sourceImageBitmap.width * scale);
+      cropCanvas.height = Math.round(sourceImageBitmap.height * scale);
+      cropCtx.drawImage(sourceImageBitmap, 0, 0, cropCanvas.width, cropCanvas.height);
+      if (cropRect) {
+        const [x, y, w, h] = cropRect;
+        cropCtx.fillStyle = 'rgba(0,0,0,0.45)';
+        cropCtx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+        cropCtx.drawImage(
+          sourceImageBitmap,
+          x * sourceImageBitmap.width, y * sourceImageBitmap.height,
+          w * sourceImageBitmap.width, h * sourceImageBitmap.height,
+          x * cropCanvas.width, y * cropCanvas.height,
+          w * cropCanvas.width, h * cropCanvas.height
+        );
+        cropCtx.strokeStyle = '#4f8cff';
+        cropCtx.lineWidth = 2;
+        cropCtx.strokeRect(x * cropCanvas.width, y * cropCanvas.height, w * cropCanvas.width, h * cropCanvas.height);
+      }
+    }
+    function canvasNormPos(e) {
+      const r = cropCanvas.getBoundingClientRect();
+      return [
+        Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+        Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+      ];
+    }
+    cropCanvas.addEventListener('pointerdown', (e) => {
+      if (!sourceImageBitmap) return;
+      cropCanvas.setPointerCapture(e.pointerId);
+      const [x, y] = canvasNormPos(e);
+      cropDrag = { x0: x, y0: y };
+    });
+    cropCanvas.addEventListener('pointermove', (e) => {
+      if (!cropDrag) return;
+      const [x1, y1] = canvasNormPos(e);
+      const x = Math.min(cropDrag.x0, x1);
+      const y = Math.min(cropDrag.y0, y1);
+      const w = Math.abs(x1 - cropDrag.x0);
+      const h = Math.abs(y1 - cropDrag.y0);
+      if (w > 0.02 && h > 0.02) {
+        cropRect = [x, y, w, h];
+        drawCropCanvas();
+      }
+    });
+    cropCanvas.addEventListener('pointerup', () => {
+      if (!cropDrag) return;
+      cropDrag = null;
+      if (cropRect) {
+        $('clearCropBtn').style.display = 'inline-block';
+        scheduleImagePreview();
+      }
+    });
+
+    // --- Side-by-Side Dither Comparison ---
+    function toggleCompare(force = null) {
+      compareOpen = force !== null ? force : !compareOpen;
+      $('compareGrid').classList.toggle('open', compareOpen);
+      $('singlePaper').style.display = compareOpen ? 'none' : 'flex';
+      $('compareBtn').textContent = compareOpen ? 'Single Preview' : 'Compare All Dithers';
+      if (compareOpen) renderCompareAll();
+      else if (sourceImageFile) updateImagePreview();
+    }
+    $('compareBtn').addEventListener('click', () => toggleCompare());
+
+    async function renderCompareAll() {
+      if (!sourceImageFile) return;
+      const algos = [
+        ['floyd-steinberg', 'Floyd-Steinberg'],
+        ['atkinson', 'Atkinson'],
+        ['halftone', 'Halftone'],
+        ['mean-threshold', 'Mean Threshold'],
+      ];
+      $('compareGrid').innerHTML = '';
+      setStatus('Rendering side-by-side dither comparison...');
+      const results = await Promise.all(algos.map(async ([id, label]) => {
+        const res = await fetch('/api/preview', { method: 'POST', body: buildImageFormData(id) });
+        if (!res.ok) return { id, label, url: null };
+        const blob = await res.blob();
+        return { id, label, url: URL.createObjectURL(blob) };
+      }));
+      for (const r of results) {
+        const div = document.createElement('div');
+        div.className = 'compare-item' + ($('algo').value === r.id ? ' selected' : '');
+        div.innerHTML = `<span>${r.label}</span>` + (r.url ? `<img src="${r.url}" alt="${r.label}" />` : '<small>Failed</small>');
+        div.addEventListener('click', () => {
+          $('algo').value = r.id;
+          saveSettings();
+          toggleCompare(false);
+        });
+        $('compareGrid').appendChild(div);
+      }
+      setStatus('Click any comparison preview to select that dithering algorithm.');
+    }
+
+    // --- Canvas Helper: Word-wrapped text & checklists at 384px ---
+    function wrapLines(ctx, text, maxW) {
+      const out = [];
+      for (const rawLine of text.split('\n')) {
+        if (!rawLine.trim()) { out.push(''); continue; }
+        const words = rawLine.split(' ');
+        let cur = '';
+        for (const w of words) {
+          const test = cur ? cur + ' ' + w : w;
+          if (ctx.measureText(test).width > maxW && cur) {
+            out.push(cur);
+            cur = w;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur) out.push(cur);
+      }
+      return out;
+    }
+
+    function thresholdCanvasTo1Bit(canvas) {
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const v = lum < 175 ? 0 : 255;
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    function canvasToPngBlob(canvas) {
+      return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
+    }
+
+    // --- Tab 2: Text / Note / Checklist Composer ---
+    async function renderNotePreview() {
+      const title = $('noteTitle').value.trim();
+      const body = $('noteBody').value;
+      const fontSize = Number($('noteSize').value);
+      const align = $('noteAlign').value;
+      const border = $('noteBorder').value;
+      const showTs = $('noteTimestamp').checked;
+      const showCut = $('noteCutLine').checked;
+
+      const W = 384;
+      const pad = border === 'none' ? 14 : 22;
+      const maxW = W - pad * 2;
+
+      const tmp = document.createElement('canvas');
+      tmp.width = W;
+      const tctx = tmp.getContext('2d');
+
+      const lines = [];
+      if (title) {
+        tctx.font = `700 ${fontSize + 6}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        for (const l of wrapLines(tctx, title, maxW)) lines.push({ kind: 'title', text: l, h: fontSize + 14 });
+        lines.push({ kind: 'rule', h: 12 });
+      }
+      for (const raw of body.split('\n')) {
+        if (raw.startsWith('# ')) {
+          tctx.font = `700 ${fontSize + 4}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          for (const l of wrapLines(tctx, raw.slice(2), maxW)) lines.push({ kind: 'h1', text: l, h: fontSize + 10 });
+        } else if (raw.startsWith('- [ ] ') || raw.startsWith('- [x] ') || raw.startsWith('- [X] ')) {
+          const checked = raw[3].toLowerCase() === 'x';
+          tctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          const wrapped = wrapLines(tctx, raw.slice(6), maxW - (fontSize + 10));
+          wrapped.forEach((l, i) => lines.push({ kind: i === 0 ? 'check' : 'check-cont', checked, text: l, h: fontSize + 8 }));
+        } else {
+          tctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          for (const l of wrapLines(tctx, raw, maxW)) lines.push({ kind: 'text', text: l, h: fontSize + 8 });
+        }
+      }
+      if (lines.length === 0) lines.push({ kind: 'text', text: 'Type your note or checklist...', h: fontSize + 8 });
+
+      const tsH = showTs ? 30 : 0;
+      const cutH = showCut ? 22 : 0;
+      const contentH = lines.reduce((a, b) => a + b.h, 0);
+      const totalH = Math.max(80, pad * 2 + contentH + tsH + cutH);
+
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = totalH;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, W, totalH);
+      ctx.fillStyle = '#000';
+      ctx.strokeStyle = '#000';
+
+      const boxBottom = totalH - cutH - 6;
+      if (border === 'solid') {
+        ctx.lineWidth = 3;
+        ctx.strokeRect(6, 6, W - 12, boxBottom - 6);
+      } else if (border === 'double') {
+        ctx.lineWidth = 2;
+        ctx.strokeRect(5, 5, W - 10, boxBottom - 5);
+        ctx.strokeRect(11, 11, W - 22, boxBottom - 17);
+      } else if (border === 'dashed') {
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.strokeRect(6, 6, W - 12, boxBottom - 6);
+        ctx.setLineDash([]);
+      }
+
+      let y = pad;
+      const xAlign = align === 'center' ? W / 2 : (align === 'right' ? W - pad : pad);
+      for (const item of lines) {
+        if (item.kind === 'rule') {
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(pad, y + 4);
+          ctx.lineTo(W - pad, y + 4);
+          ctx.stroke();
+        } else if (item.kind === 'title' || item.kind === 'h1') {
+          ctx.font = `700 ${fontSize + (item.kind === 'title' ? 6 : 4)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = align;
+          ctx.textBaseline = 'top';
+          ctx.fillText(item.text, xAlign, y);
+        } else if (item.kind === 'check' || item.kind === 'check-cont') {
+          const boxSize = Math.round(fontSize * 0.78);
+          if (item.kind === 'check') {
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(pad, y + 3, boxSize, boxSize);
+            if (item.checked) {
+              ctx.beginPath();
+              ctx.moveTo(pad + 3, y + 3 + boxSize * 0.5);
+              ctx.lineTo(pad + boxSize * 0.42, y + 3 + boxSize - 3);
+              ctx.lineTo(pad + boxSize - 3, y + 6);
+              ctx.stroke();
+            }
+          }
+          ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(item.text, pad + boxSize + 10, y);
+        } else {
+          ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = align;
+          ctx.textBaseline = 'top';
+          ctx.fillText(item.text, xAlign, y);
+        }
+        y += item.h;
+      }
+
+      if (showTs) {
+        ctx.font = '600 16px monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.fillText(new Date().toLocaleString(), W - pad, y + 8);
+        y += tsH;
+      }
+      if (showCut) {
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.moveTo(0, totalH - 10);
+        ctx.lineTo(W, totalH - 10);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      thresholdCanvasTo1Bit(c);
+      const blob = await canvasToPngBlob(c);
+      showPreviewBlob(blob, W, totalH, (totalH / 8).toFixed(1), title || 'Note', true);
+      setStatus(`Note ready (${W}×${totalH} px, ~${(totalH / 8).toFixed(1)} mm).`);
+    }
+
+    ['noteTitle', 'noteBody', 'noteSize', 'noteAlign', 'noteBorder', 'noteTimestamp', 'noteCutLine'].forEach((id) => {
+      $(id).addEventListener('input', () => {
+        if (id === 'noteSize') $('noteSizeVal').textContent = $('noteSize').value + ' px';
+        if (activeTab === 'note') renderNotePreview();
+      });
+    });
+
+    // --- Tab 3: QR / Barcode Generator ---
+    function syncCodeFields() {
+      const t = $('codeType').value;
+      $('codeFieldsText').style.display = (t === 'qr-text' || t === 'code128') ? 'block' : 'none';
+      $('codeFieldsWifi').style.display = t === 'qr-wifi' ? 'block' : 'none';
+      $('codeFieldsVcard').style.display = t === 'qr-vcard' ? 'block' : 'none';
+      $('codeFieldsHeight').style.display = t === 'code128' ? 'block' : 'none';
+    }
+    $('codeType').addEventListener('change', syncCodeFields);
+    $('bcHeight').addEventListener('input', () => { $('bcHeightVal').textContent = $('bcHeight').value + ' px'; });
+
+    async function fetchCodeBlob(type, payload, barHeight = 84) {
+      if (type === 'code128') {
+        const res = await fetch('/api/barcode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: payload, height: barHeight }),
+        });
+        if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+        return await res.blob();
+      } else {
+        const res = await fetch('/api/qr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: payload }),
+        });
+        if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+        return await res.blob();
+      }
+    }
+
+    function escapeWifi(s) { return s.replace(/([\\;,:"])/g, '\\$1'); }
+
+    async function renderCodePreview() {
+      const t = $('codeType').value;
+      let payload = '';
+      if (t === 'qr-text' || t === 'code128') {
+        payload = $('codeText').value.trim();
+      } else if (t === 'qr-wifi') {
+        const ssid = escapeWifi($('wifiSsid').value.trim());
+        const pass = escapeWifi($('wifiPass').value);
+        const sec = $('wifiSec').value;
+        if (!ssid) { setStatus('Enter a Wi-Fi SSID.', 'err'); return; }
+        payload = `WIFI:T:${sec};S:${ssid};P:${pass};;`;
+      } else if (t === 'qr-vcard') {
+        const name = $('vcName').value.trim();
+        const phone = $('vcPhone').value.trim();
+        const email = $('vcEmail').value.trim();
+        if (!name) { setStatus('Enter a contact name.', 'err'); return; }
+        payload = `BEGIN:VCARD\nVERSION:3.0\nFN:${name}\nTEL:${phone}\nEMAIL:${email}\nEND:VCARD`;
+      }
+      if (!payload) { setStatus('Enter content to encode.', 'err'); return; }
+
+      setStatus('Generating code...');
+      try {
+        const codeBlob = await fetchCodeBlob(t, payload, Number($('bcHeight').value));
+        const caption = $('codeCaption').value.trim();
+        const bmp = await createImageBitmap(codeBlob);
+        const capH = caption ? 42 : 0;
+        const c = document.createElement('canvas');
+        c.width = 384;
+        c.height = bmp.height + capH;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(bmp, 0, 0);
+        if (caption) {
+          ctx.fillStyle = '#000';
+          ctx.font = '700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(caption, 192, bmp.height + 20, 360);
+        }
+        thresholdCanvasTo1Bit(c);
+        const finalBlob = await canvasToPngBlob(c);
+        showPreviewBlob(finalBlob, c.width, c.height, (c.height / 8).toFixed(1), caption || t.toUpperCase(), true);
+        setStatus(`Generated ${t} (${c.width}×${c.height} px, ~${(c.height / 8).toFixed(1)} mm).`, 'ok');
+      } catch (err) {
+        setStatus('Code generation failed: ' + err.message, 'err');
+      }
+    }
+    $('renderCodeBtn').addEventListener('click', renderCodePreview);
+
+    // --- Tab 4: Multi-Block Template Builder ---
+    const PRESETS = {
+      'preset:todo': [
+        { kind: 'header', text: 'DAILY TO-DO' },
+        { kind: 'divider' },
+        { kind: 'text', text: '- [ ] Check emails\n- [ ] Build something cool\n- [ ] Buy thermal paper' },
+        { kind: 'timestamp' },
+        { kind: 'divider' },
+      ],
+      'preset:pantry': [
+        { kind: 'header', text: 'ORGANIC OATS' },
+        { kind: 'text', text: 'Opened: Today\nBest before: 6 months' },
+        { kind: 'barcode', text: 'PANTRY-001' },
+      ],
+      'preset:wifi': [
+        { kind: 'header', text: 'GUEST WI-FI' },
+        { kind: 'qr', text: 'WIFI:T:WPA;S:GuestNetwork;P:Welcome123;;' },
+        { kind: 'text', text: 'Network: GuestNetwork\nPassword: Welcome123' },
+      ],
+      'preset:receipt': [
+        { kind: 'header', text: 'MINI RECEIPT' },
+        { kind: 'divider' },
+        { kind: 'text', text: '1x Espresso         $3.50\n1x Croissant        $4.00\nTOTAL               $7.50' },
+        { kind: 'divider' },
+        { kind: 'timestamp' },
+      ],
+    };
+
+    let blocks = JSON.parse(JSON.stringify(PRESETS['preset:todo']));
+
+    function getSavedTemplates() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_TEMPLATES) || '{}'); } catch { return {}; }
+    }
+    function refreshTemplateSelect() {
+      const sel = $('presetSelect');
+      while (sel.options.length > 5) sel.remove(5);
+      const saved = getSavedTemplates();
+      for (const name of Object.keys(saved)) {
+        const opt = document.createElement('option');
+        opt.value = 'saved:' + name;
+        opt.textContent = 'Saved: ' + name;
+        sel.appendChild(opt);
+      }
+    }
+
+    function renderBlocksEditor() {
+      const cont = $('blocksContainer');
+      cont.innerHTML = '';
+      blocks.forEach((b, idx) => {
+        const el = document.createElement('div');
+        el.className = 'block-item';
+        const head = document.createElement('div');
+        head.className = 'block-head';
+        head.innerHTML = `<span>${idx + 1}. ${b.kind.toUpperCase()}</span><div class="btns">
+          <button class="secondary small" data-act="up" type="button">&uarr;</button>
+          <button class="secondary small" data-act="down" type="button">&darr;</button>
+          <button class="secondary small" data-act="del" type="button">&times;</button>
+        </div>`;
+        head.querySelector('[data-act="up"]').onclick = () => { if (idx > 0) { [blocks[idx-1], blocks[idx]] = [blocks[idx], blocks[idx-1]]; renderBlocksEditor(); renderBlocksPreview(); } };
+        head.querySelector('[data-act="down"]').onclick = () => { if (idx < blocks.length - 1) { [blocks[idx+1], blocks[idx]] = [blocks[idx], blocks[idx+1]]; renderBlocksEditor(); renderBlocksPreview(); } };
+        head.querySelector('[data-act="del"]').onclick = () => { blocks.splice(idx, 1); renderBlocksEditor(); renderBlocksPreview(); };
+        el.appendChild(head);
+
+        if (b.kind === 'header' || b.kind === 'qr' || b.kind === 'barcode') {
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.value = b.text || '';
+          inp.placeholder = b.kind === 'qr' ? 'QR text or URL' : (b.kind === 'barcode' ? 'ASCII barcode text' : 'Header text');
+          inp.oninput = () => { b.text = inp.value; scheduleBlocksPreview(); };
+          el.appendChild(inp);
+        } else if (b.kind === 'text') {
+          const ta = document.createElement('textarea');
+          ta.style.minHeight = '64px';
+          ta.value = b.text || '';
+          ta.oninput = () => { b.text = ta.value; scheduleBlocksPreview(); };
+          el.appendChild(ta);
+        }
+        cont.appendChild(el);
+      });
+    }
+
+    let blocksTimer = null;
+    function scheduleBlocksPreview() {
+      clearTimeout(blocksTimer);
+      blocksTimer = setTimeout(renderBlocksPreview, 180);
+    }
+
+    async function renderBlocksPreview() {
+      const W = 384;
+      const pad = 14;
+      const parts = [];
+
+      for (const b of blocks) {
+        if (b.kind === 'header') {
+          const c = document.createElement('canvas');
+          c.width = W; c.height = 46;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, c.height);
+          ctx.fillStyle = '#000';
+          ctx.font = '800 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(b.text || '', W / 2, 24, W - pad * 2);
+          parts.push(c);
+        } else if (b.kind === 'text') {
+          const tmp = document.createElement('canvas').getContext('2d');
+          tmp.font = '500 22px monospace';
+          const lines = wrapLines(tmp, b.text || '', W - pad * 2);
+          const c = document.createElement('canvas');
+          c.width = W; c.height = Math.max(30, lines.length * 28 + 10);
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, c.height);
+          ctx.fillStyle = '#000';
+          ctx.font = '500 22px monospace';
+          ctx.textBaseline = 'top';
+          lines.forEach((l, i) => ctx.fillText(l, pad, 4 + i * 28));
+          parts.push(c);
+        } else if (b.kind === 'divider') {
+          const c = document.createElement('canvas');
+          c.width = W; c.height = 18;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, c.height);
+          ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+          ctx.beginPath(); ctx.moveTo(8, 9); ctx.lineTo(W - 8, 9); ctx.stroke();
+          parts.push(c);
+        } else if (b.kind === 'timestamp') {
+          const c = document.createElement('canvas');
+          c.width = W; c.height = 28;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, c.height);
+          ctx.fillStyle = '#000'; ctx.font = '600 16px monospace';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(new Date().toLocaleString(), W / 2, 14);
+          parts.push(c);
+        } else if ((b.kind === 'qr' || b.kind === 'barcode') && (b.text || '').trim()) {
+          try {
+            const blob = await fetchCodeBlob(b.kind === 'qr' ? 'qr-text' : 'code128', b.text.trim(), 72);
+            const bmp = await createImageBitmap(blob);
+            const c = document.createElement('canvas');
+            c.width = W; c.height = bmp.height;
+            c.getContext('2d').drawImage(bmp, 0, 0);
+            parts.push(c);
+          } catch {}
+        }
+      }
+
+      const totalH = Math.max(40, parts.reduce((a, p) => a + p.height, 0) + 16);
+      const out = document.createElement('canvas');
+      out.width = W; out.height = totalH;
+      const octx = out.getContext('2d');
+      octx.fillStyle = '#fff'; octx.fillRect(0, 0, W, totalH);
+      let y = 8;
+      for (const p of parts) {
+        octx.drawImage(p, 0, y);
+        y += p.height;
+      }
+      thresholdCanvasTo1Bit(out);
+      const blob = await canvasToPngBlob(out);
+      showPreviewBlob(blob, W, totalH, (totalH / 8).toFixed(1), $('tplName').value.trim() || 'Template', true);
+    }
+
+    document.querySelectorAll('.add-block').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.kind;
+        const defaults = { header: 'HEADER', text: 'Line 1\nLine 2', qr: 'https://example.com', barcode: 'CODE-123' };
+        blocks.push({ kind, text: defaults[kind] || '' });
+        renderBlocksEditor();
+        renderBlocksPreview();
+      });
+    });
+    $('loadPresetBtn').addEventListener('click', () => {
+      const val = $('presetSelect').value;
+      if (!val) return;
+      if (val.startsWith('preset:')) {
+        blocks = JSON.parse(JSON.stringify(PRESETS[val]));
+      } else if (val.startsWith('saved:')) {
+        const name = val.slice(6);
+        const saved = getSavedTemplates();
+        if (saved[name]) { blocks = JSON.parse(JSON.stringify(saved[name])); $('tplName').value = name; }
+      }
+      renderBlocksEditor();
+      renderBlocksPreview();
+    });
+    $('saveTplBtn').addEventListener('click', () => {
+      const name = $('tplName').value.trim();
+      if (!name) { setStatus('Enter a template name to save.', 'err'); return; }
+      const saved = getSavedTemplates();
+      saved[name] = blocks;
+      localStorage.setItem(STORAGE_TEMPLATES, JSON.stringify(saved));
+      refreshTemplateSelect();
+      setStatus(`Saved template "${name}".`, 'ok');
+    });
+    $('delTplBtn').addEventListener('click', () => {
+      const val = $('presetSelect').value;
+      if (!val.startsWith('saved:')) return;
+      const name = val.slice(6);
+      const saved = getSavedTemplates();
+      delete saved[name];
+      localStorage.setItem(STORAGE_TEMPLATES, JSON.stringify(saved));
+      refreshTemplateSelect();
+      setStatus(`Deleted template "${name}".`);
+    });
+
+    // --- Tab 5: Print Queue & Recent History ---
+    function blobToDataUrl(blob) {
+      return new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.readAsDataURL(blob);
+      });
+    }
+    async function dataUrlToBlob(url) {
+      return await (await fetch(url)).blob();
+    }
+
+    function renderQueueList() {
+      $('queueBadge').textContent = String(printQueue.length);
+      const cont = $('queueList');
+      cont.innerHTML = '';
+      if (printQueue.length === 0) {
+        cont.innerHTML = '<p style="font-size:0.8rem;color:var(--muted)">Queue is empty. Use "+ Queue" to add items.</p>';
+        return;
+      }
+      printQueue.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `<img src="${item.thumb}" alt="" /><div class="info"><strong>${idx + 1}. ${item.label}</strong><span>Density ${item.density} • Feed ${item.feed}</span></div><div class="btns"><button class="secondary small" type="button">&times;</button></div>`;
+        row.querySelector('button').onclick = () => { printQueue.splice(idx, 1); renderQueueList(); };
+        cont.appendChild(row);
+      });
+    }
+
+    function getHistory() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_HISTORY) || '[]'); } catch { return []; }
+    }
+    async function addHistoryEntry(blob, label, density, feed) {
+      const dataUrl = await blobToDataUrl(blob);
+      const hist = getHistory();
+      hist.unshift({ label, density, feed, dataUrl, at: new Date().toLocaleTimeString() });
+      while (hist.length > 10) hist.pop();
+      try { localStorage.setItem(STORAGE_HISTORY, JSON.stringify(hist)); } catch {}
+      renderHistoryList();
+    }
+    function renderHistoryList() {
+      const cont = $('historyList');
+      const hist = getHistory();
+      cont.innerHTML = '';
+      if (hist.length === 0) {
+        cont.innerHTML = '<p style="font-size:0.8rem;color:var(--muted)">No prints yet.</p>';
+        return;
+      }
+      hist.forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `<img src="${item.dataUrl}" alt="" /><div class="info"><strong>${item.label}</strong><span>${item.at} • Density ${item.density}</span></div><div class="btns">
+          <button class="secondary small" data-a="load" type="button">Load</button>
+          <button class="small" data-a="reprint" type="button">Reprint</button>
+        </div>`;
+        row.querySelector('[data-a="load"]').onclick = async () => {
+          const b = await dataUrlToBlob(item.dataUrl);
+          const bmp = await createImageBitmap(b);
+          showPreviewBlob(b, bmp.width, bmp.height, (bmp.height / 8).toFixed(1), item.label, true);
+          setStatus(`Loaded "${item.label}" from history.`);
+        };
+        row.querySelector('[data-a="reprint"]').onclick = async () => {
+          const b = await dataUrlToBlob(item.dataUrl);
+          await triggerPrintBlob(b, item.label, item.density, item.feed);
+        };
+        cont.appendChild(row);
+      });
+    }
+
+    $('addQueueBtn').addEventListener('click', async () => {
+      if (!currentPrintBlob) return;
+      const thumb = await blobToDataUrl(currentPrintBlob);
+      printQueue.push({
+        blob: currentPrintBlob,
+        thumb,
+        label: currentLabel,
+        density: $('density').value,
+        feed: $('feed').value,
+      });
+      renderQueueList();
+      setStatus(`Added "${currentLabel}" to print queue (${printQueue.length} item(s)).`, 'ok');
+    });
+    $('clearQueueBtn').addEventListener('click', () => { printQueue = []; renderQueueList(); });
+    $('clearHistBtn').addEventListener('click', () => { localStorage.removeItem(STORAGE_HISTORY); renderHistoryList(); });
+
+    $('printQueueBtn').addEventListener('click', async () => {
+      if (printQueue.length === 0 || isPrinting) return;
+      while (printQueue.length > 0) {
+        const item = printQueue[0];
+        const ok = await triggerPrintBlob(item.blob, item.label, item.density, item.feed);
+        if (!ok) break;
+        printQueue.shift();
+        renderQueueList();
+      }
+    });
+
+    // --- Printer Bar Controls (Scan, Feed, Test Page, Print, Cancel) ---
+    $('density').addEventListener('input', () => { $('densityVal').textContent = $('density').value; saveSettings(); });
+    $('feed').addEventListener('input', () => { $('feedVal').textContent = $('feed').value; saveSettings(); });
+    $('deviceCustom').addEventListener('change', saveSettings);
+
+    $('scanBtn').addEventListener('click', async () => {
+      $('scanBtn').disabled = true;
+      $('scanBtn').textContent = 'Scanning...';
       setStatus('Scanning for BLE thermal printers (5s)...');
       try {
         const res = await fetch('/api/scan');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
-        deviceSelect.innerHTML = '<option value="">Auto-discover (TRONIC / Cat Printer)</option>';
+        $('deviceSelect').innerHTML = '<option value="">Auto-discover (TRONIC / Cat Printer)</option>';
         for (const p of data.printers) {
           const opt = document.createElement('option');
           opt.value = p.id;
           const rssi = p.rssi != null ? ` (${p.rssi} dBm)` : '';
           opt.textContent = `${p.name} [${p.protocol}]${rssi}`;
-          deviceSelect.appendChild(opt);
+          $('deviceSelect').appendChild(opt);
         }
         if (data.printers.length > 0) {
-          deviceSelect.value = data.printers[0].id;
+          $('deviceSelect').value = data.printers[0].id;
           setStatus(`Found ${data.printers.length} printer(s).`, 'ok');
         } else {
           setStatus('No supported BLE printers found. Make sure it is powered on.');
@@ -364,41 +1702,106 @@
       } catch (err) {
         setStatus('Scan failed: ' + err.message, 'err');
       } finally {
-        scanBtn.disabled = false;
-        scanBtn.textContent = 'Scan';
+        $('scanBtn').disabled = false;
+        $('scanBtn').textContent = 'Scan BLE';
       }
     });
 
-    printBtn.addEventListener('click', async () => {
-      if (!selectedFile) return;
-      printBtn.disabled = true;
-      printBtn.textContent = 'Printing...';
-      setStatus('Connecting and printing...');
-      const fd = new FormData();
-      fd.append('image', selectedFile);
-      fd.append('algo', algoEl.value);
-      const dev = deviceCustom.value.trim() || deviceSelect.value;
-      if (dev) fd.append('device', dev);
-      fd.append('density', densityEl.value);
-      fd.append('feed', feedEl.value);
-
+    $('feedBtn').addEventListener('click', async () => {
+      $('feedBtn').disabled = true;
+      const steps = Math.max(15, Number($('feed').value) || 30);
+      setStatus(`Feeding paper (${steps} steps)...`);
       try {
-        const res = await fetch('/api/print', { method: 'POST', body: fd });
+        const res = await fetch('/api/feed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device: getTargetDevice() || null, steps }),
+        });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
-        const battery = data.status ? ` | battery: ${data.status.battery}%` : '';
-        setStatus(
-          `Printed to ${data.device_name} (${data.protocol})\n` +
-          `${data.width} × ${data.height} px | ${data.packets} packets (${data.bytes_sent} bytes)${battery}`,
-          'ok'
-        );
+        setStatus(data.message, 'ok');
       } catch (err) {
-        setStatus('Print failed: ' + err.message, 'err');
+        setStatus('Feed failed: ' + err.message, 'err');
       } finally {
-        printBtn.disabled = false;
-        printBtn.textContent = 'Print Image';
+        $('feedBtn').disabled = false;
       }
     });
+
+    $('previewTestBtn').addEventListener('click', async () => {
+      const res = await fetch('/api/test-pattern');
+      if (!res.ok) return;
+      const blob = await res.blob();
+      showPreviewBlob(blob, res.headers.get('X-Image-Width'), res.headers.get('X-Image-Height'), res.headers.get('X-Paper-Mm'), 'Calibration Test Strip', true);
+      setStatus('Loaded calibration test strip.');
+    });
+
+    $('testPageBtn').addEventListener('click', async () => {
+      if (isPrinting) return;
+      startPrintUI();
+      try {
+        const res = await fetch('/api/test-page', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            device: getTargetDevice() || null,
+            density: Number($('density').value),
+            feed: Number($('feed').value),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+      } catch (err) {
+        finishPrintUI();
+        setStatus('Test page failed: ' + err.message, 'err');
+      }
+    });
+
+    async function triggerPrintBlob(blob, label, density, feed) {
+      if (!blob || isPrinting) return false;
+      startPrintUI();
+      const fd = new FormData();
+      fd.append('image', blob, 'print.png');
+      fd.append('algo', 'none');
+      const dev = getTargetDevice();
+      if (dev) fd.append('device', dev);
+      fd.append('density', String(density));
+      fd.append('feed', String(feed));
+
+      return new Promise(async (resolve) => {
+        printResolve = async (ok) => {
+          if (ok) await addHistoryEntry(blob, label, density, feed);
+          resolve(ok);
+        };
+        try {
+          const res = await fetch('/api/print/start', { method: 'POST', body: fd });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || res.statusText);
+        } catch (err) {
+          finishPrintUI();
+          printResolve = null;
+          setStatus('Print failed: ' + err.message, 'err');
+          resolve(false);
+        }
+      });
+    }
+
+    $('printBtn').addEventListener('click', () => {
+      triggerPrintBlob(currentPrintBlob, currentLabel, $('density').value, $('feed').value);
+    });
+
+    $('cancelBtn').addEventListener('click', async () => {
+      setStatus('Cancelling print...');
+      await fetch('/api/print/cancel', { method: 'POST' });
+    });
+
+    // --- Init ---
+    loadSettings();
+    syncCodeFields();
+    refreshTemplateSelect();
+    renderBlocksEditor();
+    renderQueueList();
+    renderHistoryList();
+    connectSSE();
   </script>
 </body>
 </html>
