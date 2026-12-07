@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use btleplug::api::{
@@ -8,6 +10,7 @@ use futures::StreamExt;
 use rand::RngCore;
 use serde::Serialize;
 use thiserror::Error;
+use tokio::sync::broadcast;
 use tokio::time;
 use tracing::{debug, info, warn};
 
@@ -38,6 +41,8 @@ pub enum BleError {
     AuthFailed(String),
     #[error("image produced zero print packets")]
     EmptyImage,
+    #[error("print cancelled by user")]
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +83,38 @@ pub struct PrintReport {
     pub packets: usize,
     pub bytes_sent: usize,
     pub status: Option<PrinterStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PrintEvent {
+    Stage {
+        stage: String,
+        message: String,
+    },
+    Status {
+        status: PrinterStatus,
+    },
+    Progress {
+        sent: usize,
+        done: usize,
+        total: usize,
+    },
+    Completed {
+        report: PrintReport,
+    },
+    Cancelled {
+        message: String,
+    },
+    Error {
+        message: String,
+    },
+}
+
+fn emit(tx: &Option<broadcast::Sender<PrintEvent>>, ev: PrintEvent) {
+    if let Some(sender) = tx {
+        let _ = sender.send(ev);
+    }
 }
 
 async fn get_adapter() -> Result<Adapter, BleError> {
@@ -184,11 +221,39 @@ pub async fn print_image(
     img: &BinaryImage,
     opts: &PrintOptions,
 ) -> Result<PrintReport, BleError> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    print_image_with_progress(img, opts, None, cancel).await
+}
+
+pub async fn print_image_with_progress(
+    img: &BinaryImage,
+    opts: &PrintOptions,
+    events: Option<broadcast::Sender<PrintEvent>>,
+    cancel: Arc<AtomicBool>,
+) -> Result<PrintReport, BleError> {
+    emit(
+        &events,
+        PrintEvent::Stage {
+            stage: "scanning".into(),
+            message: "Scanning for BLE printer...".into(),
+        },
+    );
     let adapter = get_adapter().await?;
     let (peripheral, device_name) =
         find_target_peripheral(&adapter, opts.device.as_deref()).await?;
     let device_id = peripheral.id().to_string();
 
+    if cancel.load(Ordering::Relaxed) {
+        return Err(BleError::Cancelled);
+    }
+
+    emit(
+        &events,
+        PrintEvent::Stage {
+            stage: "connecting".into(),
+            message: format!("Connecting to {device_name}..."),
+        },
+    );
     info!("Connecting to {device_name} ({device_id})...");
     peripheral.connect().await?;
     let result = async {
@@ -201,13 +266,35 @@ pub async fn print_image(
             let density = opts
                 .density
                 .unwrap_or_else(|| tronic::energy_to_density(opts.energy));
-            run_tronic(&peripheral, &tx, &rx, img, density, opts.feed, device_name, device_id)
-                .await
+            run_tronic(
+                &peripheral,
+                &tx,
+                &rx,
+                img,
+                density,
+                opts.feed,
+                device_name,
+                device_id,
+                &events,
+                &cancel,
+            )
+            .await
         } else if let (Some(tx), Some(rx)) = (
             find_char(&peripheral, catprinter::TX_CHARACTERISTIC_UUID),
             find_char(&peripheral, catprinter::RX_CHARACTERISTIC_UUID),
         ) {
-            run_catprinter(&peripheral, &tx, &rx, img, opts.energy, device_name, device_id).await
+            run_catprinter(
+                &peripheral,
+                &tx,
+                &rx,
+                img,
+                opts.energy,
+                device_name,
+                device_id,
+                &events,
+                &cancel,
+            )
+            .await
         } else {
             Err(BleError::UnsupportedPrinter)
         }
@@ -218,26 +305,68 @@ pub async fn print_image(
     result
 }
 
-async fn run_tronic(
+/// Advance paper without printing an image.
+pub async fn feed_paper(device: Option<&str>, steps: u8) -> Result<String, BleError> {
+    let adapter = get_adapter().await?;
+    let (peripheral, device_name) = find_target_peripheral(&adapter, device).await?;
+    peripheral.connect().await?;
+
+    let res = async {
+        peripheral.discover_services().await?;
+        if let (Some(tx), Some(rx)) = (
+            find_char(&peripheral, tronic::TX_CHARACTERISTIC_UUID),
+            find_char(&peripheral, tronic::RX_CHARACTERISTIC_UUID),
+        ) {
+            let mut latest_status = None;
+            let (mut _notifications, _) =
+                tronic_authenticate(&peripheral, &tx, &rx, &None, &mut latest_status).await?;
+            peripheral
+                .write(
+                    &tx,
+                    &tronic::cmd_move_paper(steps.max(1)),
+                    WriteType::WithoutResponse,
+                )
+                .await?;
+            time::sleep(Duration::from_millis(300)).await;
+            Ok(device_name)
+        } else if let Some(tx) = find_char(&peripheral, catprinter::TX_CHARACTERISTIC_UUID) {
+            let cmd = catprinter::cmd_feed_paper(steps.max(1));
+            peripheral
+                .write(&tx, &cmd, WriteType::WithoutResponse)
+                .await?;
+            time::sleep(Duration::from_millis(300)).await;
+            Ok(device_name)
+        } else {
+            Err(BleError::UnsupportedPrinter)
+        }
+    }
+    .await;
+
+    let _ = peripheral.disconnect().await;
+    res
+}
+
+async fn tronic_authenticate(
     peripheral: &Peripheral,
     tx: &Characteristic,
     rx: &Characteristic,
-    img: &BinaryImage,
-    density: u8,
-    feed: u8,
-    device_name: String,
-    device_id: String,
-) -> Result<PrintReport, BleError> {
+    events: &Option<broadcast::Sender<PrintEvent>>,
+    latest_status: &mut Option<PrinterStatus>,
+) -> Result<(std::pin::Pin<Box<dyn futures::Stream<Item = btleplug::api::ValueNotification> + Send>>, usize), BleError> {
     peripheral.subscribe(rx).await?;
     let mut notifications = peripheral.notifications().await?;
 
-    // 1. Device info / MAC query (0x5a 0x01)
+    emit(
+        events,
+        PrintEvent::Stage {
+            stage: "handshaking".into(),
+            message: "Handshaking with TRONIC Thermo Printer...".into(),
+        },
+    );
     info!("Handshaking with TRONIC Thermo Printer...");
     peripheral
         .write(tx, &tronic::cmd_init(), WriteType::WithoutResponse)
         .await?;
-
-    let mut latest_status: Option<PrinterStatus> = None;
 
     let (mac, data_length) = time::timeout(AUTH_TIMEOUT, async {
         while let Some(n) = notifications.next().await {
@@ -249,7 +378,10 @@ async fn run_tronic(
                 Some(TronicEvent::DeviceInfo { mac, data_length }) => {
                     return Ok((mac, data_length));
                 }
-                Some(TronicEvent::Status(st)) => latest_status = Some(st),
+                Some(TronicEvent::Status(st)) => {
+                    emit(events, PrintEvent::Status { status: st.clone() });
+                    *latest_status = Some(st);
+                }
                 _ => {}
             }
         }
@@ -263,7 +395,6 @@ async fn run_tronic(
         mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], data_length
     );
 
-    // 2. CRC-16/XMODEM challenge-response authentication
     let mut random_bytes = [0u8; 10];
     rand::thread_rng().fill_bytes(&mut random_bytes);
     let (expected_low_crc, high_crc) = tronic::compute_auth_crcs(&mac, &random_bytes);
@@ -284,7 +415,10 @@ async fn run_tronic(
             debug!("RX: {:02x?}", n.value);
             match tronic::parse_notification(&n.value) {
                 Some(TronicEvent::AuthChallenge(c)) => return Ok(c),
-                Some(TronicEvent::Status(st)) => latest_status = Some(st),
+                Some(TronicEvent::Status(st)) => {
+                    emit(events, PrintEvent::Status { status: st.clone() });
+                    *latest_status = Some(st);
+                }
                 _ => {}
             }
         }
@@ -316,7 +450,10 @@ async fn run_tronic(
             debug!("RX: {:02x?}", n.value);
             match tronic::parse_notification(&n.value) {
                 Some(TronicEvent::AuthResult(ok)) => return Ok(ok),
-                Some(TronicEvent::Status(st)) => latest_status = Some(st),
+                Some(TronicEvent::Status(st)) => {
+                    emit(events, PrintEvent::Status { status: st.clone() });
+                    *latest_status = Some(st);
+                }
                 _ => {}
             }
         }
@@ -329,8 +466,39 @@ async fn run_tronic(
         return Err(BleError::AuthFailed("printer rejected credentials".into()));
     }
     info!("Authenticated with TRONIC Thermo Printer.");
+    emit(
+        events,
+        PrintEvent::Stage {
+            stage: "authenticated".into(),
+            message: "Authenticated with TRONIC Thermo Printer".into(),
+        },
+    );
 
-    // 3. Set density
+    Ok((notifications, data_length))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_tronic(
+    peripheral: &Peripheral,
+    tx: &Characteristic,
+    rx: &Characteristic,
+    img: &BinaryImage,
+    density: u8,
+    feed: u8,
+    device_name: String,
+    device_id: String,
+    events: &Option<broadcast::Sender<PrintEvent>>,
+    cancel: &Arc<AtomicBool>,
+) -> Result<PrintReport, BleError> {
+    let mut latest_status: Option<PrinterStatus> = None;
+    let (mut notifications, data_length) =
+        tronic_authenticate(peripheral, tx, rx, events, &mut latest_status).await?;
+
+    if cancel.load(Ordering::Relaxed) {
+        return Err(BleError::Cancelled);
+    }
+
+    // Set density
     peripheral
         .write(
             tx,
@@ -340,7 +508,7 @@ async fn run_tronic(
         .await?;
     time::sleep(Duration::from_millis(50)).await;
 
-    // 4. Pack image & build packets
+    // Pack image & build packets
     let buffer = tronic::pack_image_buffer(img, data_length);
     let packets = tronic::build_print_packets(&buffer, data_length);
     let total_packets = packets.len();
@@ -348,7 +516,13 @@ async fn run_tronic(
         return Err(BleError::EmptyImage);
     }
 
-    // 5. Start print & stream packets with flow control
+    emit(
+        events,
+        PrintEvent::Stage {
+            stage: "printing".into(),
+            message: format!("Printing {total_packets} packets..."),
+        },
+    );
     info!("Sending {} packets ({} bytes)...", total_packets, buffer.len());
     peripheral
         .write(
@@ -359,36 +533,43 @@ async fn run_tronic(
         .await?;
 
     let mut next_idx: usize = 0;
+    let mut done_count: usize = 0;
     let mut paused = false;
     let mut done = false;
+    let mut cancelled = false;
     let mut deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
 
     while !done {
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            break;
+        }
         if time::Instant::now() >= deadline {
             warn!("Timed out waiting for TRONIC print completion (0x5a 0x06)");
             break;
         }
 
         if paused || next_idx >= total_packets {
-            let remaining = deadline.saturating_duration_since(time::Instant::now());
-            match time::timeout(remaining, notifications.next()).await {
+            let wait_step = deadline
+                .saturating_duration_since(time::Instant::now())
+                .min(Duration::from_millis(250));
+            match time::timeout(wait_step, notifications.next()).await {
                 Ok(Some(n)) if n.uuid == rx.uuid => {
                     handle_tronic_event(
                         &n.value,
                         total_packets,
                         &mut next_idx,
+                        &mut done_count,
                         &mut paused,
                         &mut done,
                         &mut latest_status,
+                        events,
                     );
                     deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
                 }
                 Ok(Some(_)) => {}
                 Ok(None) => break,
-                Err(_) => {
-                    warn!("Timed out waiting for printer notification");
-                    break;
-                }
+                Err(_) => {}
             }
         } else {
             let pkt = &packets[next_idx];
@@ -397,7 +578,17 @@ async fn run_tronic(
                 .write(tx, pkt, WriteType::WithoutResponse)
                 .await?;
 
-            // Drain any pending flow-control notifications during the 3ms pacing window
+            if next_idx % 8 == 0 || next_idx == total_packets {
+                emit(
+                    events,
+                    PrintEvent::Progress {
+                        sent: next_idx,
+                        done: done_count,
+                        total: total_packets,
+                    },
+                );
+            }
+
             let pace_end = time::Instant::now() + TRONIC_PACKET_INTERVAL;
             loop {
                 let rem = pace_end.saturating_duration_since(time::Instant::now());
@@ -410,9 +601,11 @@ async fn run_tronic(
                             &n.value,
                             total_packets,
                             &mut next_idx,
+                            &mut done_count,
                             &mut paused,
                             &mut done,
                             &mut latest_status,
+                            events,
                         );
                         deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
                         if paused || done {
@@ -430,7 +623,7 @@ async fn run_tronic(
         }
     }
 
-    // 6. End print & optional paper feed
+    // Always send end/stop print frame
     peripheral
         .write(
             tx,
@@ -439,7 +632,18 @@ async fn run_tronic(
         )
         .await?;
 
+    if cancelled {
+        return Err(BleError::Cancelled);
+    }
+
     if feed > 0 {
+        emit(
+            events,
+            PrintEvent::Stage {
+                stage: "feeding".into(),
+                message: format!("Feeding paper ({feed} steps)..."),
+            },
+        );
         time::sleep(Duration::from_millis(100)).await;
         peripheral
             .write(
@@ -449,6 +653,15 @@ async fn run_tronic(
             )
             .await?;
     }
+
+    emit(
+        events,
+        PrintEvent::Progress {
+            sent: total_packets,
+            done: total_packets,
+            total: total_packets,
+        },
+    );
 
     info!("TRONIC print complete.");
     Ok(PrintReport {
@@ -463,13 +676,16 @@ async fn run_tronic(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_tronic_event(
     raw: &[u8],
     total_packets: usize,
     next_idx: &mut usize,
+    done_count: &mut usize,
     paused: &mut bool,
     done: &mut bool,
     latest_status: &mut Option<PrinterStatus>,
+    events: &Option<broadcast::Sender<PrintEvent>>,
 ) {
     debug!("RX: {:02x?}", raw);
     match tronic::parse_notification(raw) {
@@ -484,17 +700,28 @@ fn handle_tronic_event(
         }
         Some(TronicEvent::Progress(count)) => {
             debug!("Printer progress: {count}/{total_packets}");
+            *done_count = count;
+            emit(
+                events,
+                PrintEvent::Progress {
+                    sent: *next_idx,
+                    done: count,
+                    total: total_packets,
+                },
+            );
             if count >= total_packets {
                 *done = true;
             }
         }
         Some(TronicEvent::Status(st)) => {
+            emit(events, PrintEvent::Status { status: st.clone() });
             *latest_status = Some(st);
         }
         _ => {}
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_catprinter(
     peripheral: &Peripheral,
     tx: &Characteristic,
@@ -503,11 +730,21 @@ async fn run_catprinter(
     energy: u16,
     device_name: String,
     device_id: String,
+    events: &Option<broadcast::Sender<PrintEvent>>,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<PrintReport, BleError> {
     let data = catprinter::cmds_print_img(img, energy);
     peripheral.subscribe(rx).await?;
     let mut notifications = peripheral.notifications().await?;
 
+    let total_chunks = data.len().div_ceil(CATPRINTER_CHUNK_SIZE);
+    emit(
+        events,
+        PrintEvent::Stage {
+            stage: "printing".into(),
+            message: format!("Sending {total_chunks} chunks to Cat Printer..."),
+        },
+    );
     info!(
         "Sending {} bytes to classic Cat Printer in {} byte chunks...",
         data.len(),
@@ -515,10 +752,23 @@ async fn run_catprinter(
     );
     let mut chunks = 0usize;
     for chunk in data.chunks(CATPRINTER_CHUNK_SIZE) {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(BleError::Cancelled);
+        }
         peripheral
             .write(tx, chunk, WriteType::WithoutResponse)
             .await?;
         chunks += 1;
+        if chunks % 4 == 0 || chunks == total_chunks {
+            emit(
+                events,
+                PrintEvent::Progress {
+                    sent: chunks,
+                    done: chunks,
+                    total: total_chunks,
+                },
+            );
+        }
         time::sleep(CATPRINTER_CHUNK_INTERVAL).await;
     }
 
