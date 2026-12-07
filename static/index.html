@@ -45,6 +45,7 @@
       --paper-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1850,6 +1851,9 @@
     renderQueueList();
     renderHistoryList();
     connectSSE();
+    if (new URLSearchParams(location.search).get('preview') === 'test') {
+      $('previewTestBtn').click();
+    }
   </script>
 </body>
 </html>
