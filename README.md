@@ -29,10 +29,14 @@ cargo run -- serve --host 0.0.0.0 --port 8080
 ```
 
 Features:
-- Drag-and-drop, file browse, or clipboard paste (`Ctrl/Cmd+V`) image upload
-- Live 1-bit dithered thermal paper preview (`floyd-steinberg`, `atkinson`, `halftone`, `mean-threshold`, `none`)
-- BLE printer scanner + auto-discovery + manual device name/UUID/MAC override
-- Print density (`0–6`) and extra paper feed (`0–255`) controls
+- **Image Studio**: drag-and-drop, file browse, or clipboard paste (`Ctrl/Cmd+V`), brightness/contrast/gamma/invert/rotate controls, interactive drag-to-crop, top/bottom margins, dashed cut line, and estimated paper length in mm
+- **Side-by-Side Dither Comparison**: compare Floyd-Steinberg, Atkinson, Halftone, and Mean Threshold in a 2×2 grid and click to pick
+- **Text / Note / Checklist Composer**: titles, `#` headings, `- [ ]` / `- [x]` checkboxes, borders, alignment, and timestamps
+- **QR Code & Code 128 Barcode Generator**: URL/Text, Wi-Fi login, vCard contact QR codes, and Code 128B barcodes with optional captions
+- **Templates & Multi-Block Builder**: stack Header, Text, QR, Barcode, Divider, and Timestamp blocks with built-in presets and custom saved templates
+- **Live SSE Progress & Printer Telemetry**: real-time packet progress bar, battery %, paper & head status pills, and a Stop/Cancel button
+- **Quick Printer Utilities**: standalone Feed Paper and Calibration Test Page buttons
+- **Print Queue, Recent History & Persistent Settings**: queue multiple items for sequential printing, one-click reprint from history, and saved preferences in `localStorage`
 
 ## CLI Usage
 
