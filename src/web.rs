@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::str::FromStr;
 use std::time::Duration;
 
-use axum::extract::Multipart;
+use axum::extract::{DefaultBodyLimit, Multipart};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -14,6 +14,7 @@ use crate::ble::{self, PrintOptions};
 use crate::img::{self, BinarizationAlgo, PRINT_WIDTH};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
+const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
 
 #[derive(Serialize)]
 struct ErrorBody {
@@ -35,6 +36,7 @@ pub fn router() -> Router {
         .route("/api/scan", get(api_scan))
         .route("/api/preview", post(api_preview))
         .route("/api/print", post(api_print))
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
 }
 
 pub async fn serve(host: &str, port: u16) -> Result<(), Box<dyn std::error::Error>> {
