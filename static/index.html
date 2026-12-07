@@ -9,15 +9,40 @@
       --bg: #0d1016;
       --panel: #151922;
       --panel-2: #1c2230;
+      --panel-2-hover: #262f42;
+      --stage-bg: #0b0d12;
       --border: #272f40;
       --text: #eaf0f7;
       --muted: #93a0b4;
       --accent: #4f8cff;
       --accent-hover: #3a77eb;
       --ok: #2ecc71;
+      --ok-text: #9bf0be;
       --warn: #f39c12;
+      --warn-text: #f9d18b;
       --danger: #e74c3c;
+      --danger-text: #f6a59c;
+      --paper-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
       --radius: 12px;
+    }
+    [data-theme="light"] {
+      --bg: #f3f5f9;
+      --panel: #ffffff;
+      --panel-2: #eef2f7;
+      --panel-2-hover: #e1e8f2;
+      --stage-bg: #e6ebf3;
+      --border: #d5dde9;
+      --text: #161b26;
+      --muted: #5a667a;
+      --accent: #2f6feb;
+      --accent-hover: #1f5ad1;
+      --ok: #1f9d55;
+      --ok-text: #146c3a;
+      --warn: #c77c09;
+      --warn-text: #8c5500;
+      --danger: #d6392c;
+      --danger-text: #a5241a;
+      --paper-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
     }
     * { box-sizing: border-box; }
     body {
@@ -54,9 +79,9 @@
       border: 1px solid var(--border);
       color: var(--muted);
     }
-    .pill.ok { border-color: rgba(46,204,113,0.45); color: #9bf0be; }
-    .pill.warn { border-color: rgba(243,156,18,0.5); color: #f9d18b; }
-    .pill.err { border-color: rgba(231,76,60,0.55); color: #f6a59c; }
+    .pill.ok { border-color: rgba(46,204,113,0.45); color: var(--ok-text); }
+    .pill.warn { border-color: rgba(243,156,18,0.5); color: var(--warn-text); }
+    .pill.err { border-color: rgba(231,76,60,0.55); color: var(--danger-text); }
 
     .printer-bar {
       max-width: 1320px;
@@ -204,7 +229,7 @@
       color: var(--text);
       border: 1px solid var(--border);
     }
-    button.secondary:hover:not(:disabled) { background: #262f42; }
+    button.secondary:hover:not(:disabled) { background: var(--panel-2-hover); }
     button.danger { background: var(--danger); }
     button.danger:hover:not(:disabled) { background: #c93b2b; }
     button.small { padding: 5px 9px; font-size: 0.78rem; }
@@ -228,7 +253,7 @@
       margin-top: 10px;
       position: relative;
       display: none;
-      background: #090b0f;
+      background: var(--stage-bg);
       border: 1px solid var(--border);
       border-radius: 8px;
       overflow: hidden;
@@ -290,8 +315,8 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .status.ok { border-color: rgba(46,204,113,0.45); color: #9bf0be; }
-    .status.err { border-color: rgba(231,76,60,0.5); color: #f6a59c; }
+    .status.ok { border-color: rgba(46,204,113,0.45); color: var(--ok-text); }
+    .status.err { border-color: rgba(231,76,60,0.5); color: var(--danger-text); }
 
     .preview-header {
       display: flex;
@@ -308,7 +333,7 @@
       justify-content: center;
       align-items: flex-start;
       padding: 14px;
-      background: #0b0d12;
+      background: var(--stage-bg);
       border: 1px solid var(--border);
       border-radius: 10px;
       min-height: 260px;
@@ -318,7 +343,7 @@
       background: #fff;
       padding: 16px 12px;
       border-radius: 3px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      box-shadow: var(--paper-shadow);
       min-width: 280px;
       display: flex;
       align-items: center;
@@ -441,6 +466,7 @@
       <span id="battPill" class="pill">Battery: &mdash;</span>
       <span id="paperPill" class="pill">Paper: &mdash;</span>
       <span id="tempPill" class="pill">Head: &mdash;</span>
+      <button id="themeBtn" class="secondary small" type="button" title="Toggle dark/light theme">Light</button>
     </div>
   </header>
 
@@ -732,6 +758,27 @@
     const STORAGE_SETTINGS = 'miniprinters_settings_v1';
     const STORAGE_HISTORY = 'miniprinters_history_v1';
     const STORAGE_TEMPLATES = 'miniprinters_templates_v1';
+    const STORAGE_THEME = 'miniprinters_theme_v1';
+
+    function applyTheme(theme) {
+      const t = theme === 'light' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+      $('themeBtn').textContent = t === 'light' ? 'Dark' : 'Light';
+    }
+    function initTheme() {
+      const saved = localStorage.getItem(STORAGE_THEME);
+      if (saved === 'light' || saved === 'dark') {
+        applyTheme(saved);
+      } else {
+        const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+        applyTheme(prefersLight ? 'light' : 'dark');
+      }
+    }
+    $('themeBtn').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      localStorage.setItem(STORAGE_THEME, next);
+      applyTheme(next);
+    });
 
     let activeTab = 'image';
     let sourceImageFile = null;
@@ -1795,6 +1842,7 @@
     });
 
     // --- Init ---
+    initTheme();
     loadSettings();
     syncCodeFields();
     refreshTemplateSelect();
