@@ -32,7 +32,7 @@ Both protocols are **auto-detected automatically** when connecting.
 ### 2. Build & Start the WebUI
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/sgrams/miniprinters.git
 cd miniprinters
 
 # Start the embedded WebUI server (single binary, no external JS/CSS dependencies)
