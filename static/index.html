@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>miniprinters — Thermal BLE Printer WebUI</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-border: #262b36;
+      --text: #e8ecf1;
+      --muted: #9aa4b2;
+      --accent: #4f8cff;
+      --accent-hover: #3b78eb;
+      --success: #2ecc71;
+      --danger: #e74c3c;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--panel-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      letter-spacing: 0.02em;
+    }
+    header span {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 840px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .dropzone {
+      border: 2px dashed var(--panel-border);
+      border-radius: 10px;
+      padding: 22px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      margin-bottom: 16px;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(79, 140, 255, 0.08);
+    }
+    .dropzone p { margin: 4px 0; font-size: 0.9rem; }
+    .dropzone small { color: var(--muted); font-size: 0.78rem; }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin: 12px 0 6px;
+    }
+    select, input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 9px 10px;
+      background: #0f1115;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .row > * { flex: 1; }
+    .row > button { flex: 0 0 auto; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary {
+      background: #232834;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+    }
+    button.secondary:hover:not(:disabled) { background: #2c3342; }
+    .print-btn {
+      width: 100%;
+      margin-top: 18px;
+      padding: 12px;
+      font-size: 0.98rem;
+    }
+    .status {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      line-height: 1.4;
+      background: #11141a;
+      border: 1px solid var(--panel-border);
+      color: var(--muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .status.ok { border-color: rgba(46, 204, 113, 0.5); color: #9bf0be; }
+    .status.err { border-color: rgba(231, 76, 60, 0.5); color: #f6a59c; }
+    .preview-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .preview-meta {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .paper {
+      background: #fff;
+      padding: 18px 14px;
+      border-radius: 4px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      max-width: 100%;
+      min-width: 300px;
+      min-height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .paper img {
+      display: block;
+      width: 384px;
+      max-width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+    }
+    .placeholder {
+      color: #666;
+      font-size: 0.86rem;
+      text-align: center;
+      padding: 32px 16px;
+    }
+    .range-val {
+      float: right;
+      color: var(--text);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>miniprinters</h1>
+    <span>TRONIC Thermo Printer &amp; Classic Cat Printer BLE WebUI</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Print Settings</h2>
+
+      <div id="dropzone" class="dropzone">
+        <input id="fileInput" type="file" accept="image/*" hidden />
+        <p id="fileName">Drop an image here, click to browse, or paste (Ctrl/Cmd+V)</p>
+        <small>PNG, JPEG, WebP, GIF, BMP &mdash; auto-resized to 384 px</small>
+      </div>
+
+      <label for="algo">Binarization / Dithering</label>
+      <select id="algo">
+        <option value="floyd-steinberg" selected>Floyd-Steinberg (default)</option>
+        <option value="atkinson">Atkinson</option>
+        <option value="halftone">Halftone</option>
+        <option value="mean-threshold">Mean Threshold</option>
+        <option value="none">None (384 px exact)</option>
+      </select>
+
+      <label for="deviceSelect">BLE Printer</label>
+      <div class="row">
+        <select id="deviceSelect">
+          <option value="">Auto-discover (TRONIC / Cat Printer)</option>
+        </select>
+        <button id="scanBtn" class="secondary" type="button">Scan</button>
+      </div>
+
+      <label for="deviceCustom">Or manual name / UUID / MAC (optional)</label>
+      <input id="deviceCustom" type="text" placeholder="e.g. Thermo Printer or UUID" />
+
+      <label for="density">
+        Print Density (TRONIC 0&ndash;6)
+        <span id="densityVal" class="range-val">4</span>
+      </label>
+      <input id="density" type="range" min="0" max="6" step="1" value="4" />
+
+      <label for="feed">
+        Extra Paper Feed (0&ndash;255)
+        <span id="feedVal" class="range-val">0</span>
+      </label>
+      <input id="feed" type="range" min="0" max="120" step="5" value="0" />
+
+      <button id="printBtn" class="print-btn" type="button" disabled>Print Image</button>
+
+      <div id="status" class="status">Select an image to preview.</div>
+    </section>
+
+    <section class="card preview-wrap">
+      <div class="preview-meta">
+        <strong>1-bit Thermal Preview</strong>
+        <span id="dims">&mdash;</span>
+      </div>
+      <div class="paper">
+        <img id="previewImg" alt="Thermal preview" hidden />
+        <div id="placeholder" class="placeholder">No image selected yet</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const fileName = document.getElementById('fileName');
+    const algoEl = document.getElementById('algo');
+    const deviceSelect = document.getElementById('deviceSelect');
+    const deviceCustom = document.getElementById('deviceCustom');
+    const scanBtn = document.getElementById('scanBtn');
+    const densityEl = document.getElementById('density');
+    const densityVal = document.getElementById('densityVal');
+    const feedEl = document.getElementById('feed');
+    const feedVal = document.getElementById('feedVal');
+    const printBtn = document.getElementById('printBtn');
+    const statusEl = document.getElementById('status');
+    const previewImg = document.getElementById('previewImg');
+    const placeholder = document.getElementById('placeholder');
+    const dimsEl = document.getElementById('dims');
+
+    let selectedFile = null;
+    let previewUrl = null;
+
+    function setStatus(msg, cls = '') {
+      statusEl.textContent = msg;
+      statusEl.className = 'status' + (cls ? ' ' + cls : '');
+    }
+
+    function selectFile(file) {
+      if (!file) return;
+      selectedFile = file;
+      fileName.textContent = file.name || 'Pasted image';
+      printBtn.disabled = false;
+      updatePreview();
+    }
+
+    async function updatePreview() {
+      if (!selectedFile) return;
+      setStatus('Generating 1-bit preview...');
+      const fd = new FormData();
+      fd.append('image', selectedFile);
+      fd.append('algo', algoEl.value);
+
+      try {
+        const res = await fetch('/api/preview', { method: 'POST', body: fd });
+        if (!res.ok) {
+          const text = await res.text();
+          setStatus('Preview error: ' + text, 'err');
+          return;
+        }
+        const w = res.headers.get('X-Image-Width') || '?';
+        const h = res.headers.get('X-Image-Height') || '?';
+        const blob = await res.blob();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(blob);
+        previewImg.src = previewUrl;
+        previewImg.hidden = false;
+        placeholder.hidden = true;
+        dimsEl.textContent = `${w} × ${h} px`;
+        setStatus(`Preview ready (${w} × ${h} px, ${algoEl.value}).`);
+      } catch (err) {
+        setStatus('Preview failed: ' + err.message, 'err');
+      }
+    }
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => selectFile(fileInput.files[0]));
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      selectFile(e.dataTransfer.files[0]);
+    });
+    window.addEventListener('paste', (e) => {
+      for (const item of e.clipboardData?.items || []) {
+        if (item.type.startsWith('image/')) {
+          selectFile(item.getAsFile());
+          break;
+        }
+      }
+    });
+
+    algoEl.addEventListener('change', updatePreview);
+    densityEl.addEventListener('input', () => { densityVal.textContent = densityEl.value; });
+    feedEl.addEventListener('input', () => { feedVal.textContent = feedEl.value; });
+
+    scanBtn.addEventListener('click', async () => {
+      scanBtn.disabled = true;
+      scanBtn.textContent = 'Scanning...';
+      setStatus('Scanning for BLE thermal printers (5s)...');
+      try {
+        const res = await fetch('/api/scan');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        deviceSelect.innerHTML = '<option value="">Auto-discover (TRONIC / Cat Printer)</option>';
+        for (const p of data.printers) {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          const rssi = p.rssi != null ? ` (${p.rssi} dBm)` : '';
+          opt.textContent = `${p.name} [${p.protocol}]${rssi}`;
+          deviceSelect.appendChild(opt);
+        }
+        if (data.printers.length > 0) {
+          deviceSelect.value = data.printers[0].id;
+          setStatus(`Found ${data.printers.length} printer(s).`, 'ok');
+        } else {
+          setStatus('No supported BLE printers found. Make sure it is powered on.');
+        }
+      } catch (err) {
+        setStatus('Scan failed: ' + err.message, 'err');
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.textContent = 'Scan';
+      }
+    });
+
+    printBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+      printBtn.disabled = true;
+      printBtn.textContent = 'Printing...';
+      setStatus('Connecting and printing...');
+      const fd = new FormData();
+      fd.append('image', selectedFile);
+      fd.append('algo', algoEl.value);
+      const dev = deviceCustom.value.trim() || deviceSelect.value;
+      if (dev) fd.append('device', dev);
+      fd.append('density', densityEl.value);
+      fd.append('feed', feedEl.value);
+
+      try {
+        const res = await fetch('/api/print', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        const battery = data.status ? ` | battery: ${data.status.battery}%` : '';
+        setStatus(
+          `Printed to ${data.device_name} (${data.protocol})\n` +
+          `${data.width} × ${data.height} px | ${data.packets} packets (${data.bytes_sent} bytes)${battery}`,
+          'ok'
+        );
+      } catch (err) {
+        setStatus('Print failed: ' + err.message, 'err');
+      } finally {
+        printBtn.disabled = false;
+        printBtn.textContent = 'Print Image';
+      }
+    });
+  </script>
+</body>
+</html>
