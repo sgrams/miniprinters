@@ -2,8 +2,12 @@
 name = "miniprinters"
 version = "0.1.0"
 edition = "2024"
+authors = ["Stan Grams"]
 description = "CLI and WebUI for Bluetooth Low Energy mini thermal printers (TRONIC Thermo Printer & Cat Printer)"
+readme = "README.md"
 license = "BSD-2-Clause-Patent"
+keywords = ["bluetooth", "ble", "thermal-printer", "catprinter", "webui"]
+categories = ["command-line-utilities", "hardware-support", "multimedia::images"]
 
 [dependencies]
 async-stream = "0.3"
