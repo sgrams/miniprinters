@@ -9,6 +9,8 @@ A fast, self-contained Rust CLI and embedded WebUI studio for **Bluetooth Low En
 
 No vendor mobile app, no account, and no cloud connection required.
 
+![miniprinters WebUI Studio](docs/webui.png)
+
 ## Supported Printers
 
 | Printer | Sold As | BLE Service / Characteristics | Protocol Details |
