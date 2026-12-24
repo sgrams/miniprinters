@@ -41,6 +41,10 @@ pub enum BleError {
     AuthFailed(String),
     #[error("image produced zero print packets")]
     EmptyImage,
+    #[error("TRONIC job exceeds the 16-bit packet count ({0} packets)")]
+    TooManyPackets(usize),
+    #[error("TRONIC notification stream closed before print completion")]
+    NotificationsClosed,
     #[error("print cancelled by user")]
     Cancelled,
 }
@@ -494,7 +498,7 @@ async fn run_tronic(
     cancel: &Arc<AtomicBool>,
 ) -> Result<PrintReport, BleError> {
     let mut latest_status: Option<PrinterStatus> = None;
-    let (mut notifications, data_length) =
+    let (notifications, data_length) =
         tronic_authenticate(peripheral, tx, rx, events, &mut latest_status).await?;
 
     if cancel.load(Ordering::Relaxed) {
@@ -511,137 +515,16 @@ async fn run_tronic(
         .await?;
     time::sleep(Duration::from_millis(50)).await;
 
-    // Pack image & build packets
-    let buffer = tronic::pack_image_buffer(img, data_length);
-    let packets = tronic::build_print_packets(&buffer, data_length);
-    let total_packets = packets.len();
-    if total_packets == 0 {
-        return Err(BleError::EmptyImage);
-    }
-
-    emit(
+    let total_packets = send_tronic(
+        img,
+        data_length,
+        notifications,
+        TronicTx { peripheral, tx },
+        &mut latest_status,
         events,
-        PrintEvent::Stage {
-            stage: "printing".into(),
-            message: format!("Printing {total_packets} packets..."),
-        },
-    );
-    info!(
-        "Sending {} packets ({} bytes)...",
-        total_packets,
-        buffer.len()
-    );
-    peripheral
-        .write(
-            tx,
-            &tronic::cmd_start_print(total_packets as u16),
-            WriteType::WithoutResponse,
-        )
-        .await?;
-
-    let mut next_idx: usize = 0;
-    let mut done_count: usize = 0;
-    let mut paused = false;
-    let mut done = false;
-    let mut cancelled = false;
-    let mut deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
-
-    while !done {
-        if cancel.load(Ordering::Relaxed) {
-            cancelled = true;
-            break;
-        }
-        if time::Instant::now() >= deadline {
-            warn!("Timed out waiting for TRONIC print completion (0x5a 0x06)");
-            break;
-        }
-
-        if paused || next_idx >= total_packets {
-            let wait_step = deadline
-                .saturating_duration_since(time::Instant::now())
-                .min(Duration::from_millis(250));
-            match time::timeout(wait_step, notifications.next()).await {
-                Ok(Some(n)) if n.uuid == rx.uuid => {
-                    handle_tronic_event(
-                        &n.value,
-                        total_packets,
-                        &mut next_idx,
-                        &mut done_count,
-                        &mut paused,
-                        &mut done,
-                        &mut latest_status,
-                        events,
-                    );
-                    deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
-                }
-                Ok(Some(_)) => {}
-                Ok(None) => break,
-                Err(_) => {}
-            }
-        } else {
-            let pkt = &packets[next_idx];
-            next_idx += 1;
-            peripheral
-                .write(tx, pkt, WriteType::WithoutResponse)
-                .await?;
-
-            if next_idx.is_multiple_of(8) || next_idx == total_packets {
-                emit(
-                    events,
-                    PrintEvent::Progress {
-                        sent: next_idx,
-                        done: done_count,
-                        total: total_packets,
-                    },
-                );
-            }
-
-            let pace_end = time::Instant::now() + TRONIC_PACKET_INTERVAL;
-            loop {
-                let rem = pace_end.saturating_duration_since(time::Instant::now());
-                if rem.is_zero() {
-                    break;
-                }
-                match time::timeout(rem, notifications.next()).await {
-                    Ok(Some(n)) if n.uuid == rx.uuid => {
-                        handle_tronic_event(
-                            &n.value,
-                            total_packets,
-                            &mut next_idx,
-                            &mut done_count,
-                            &mut paused,
-                            &mut done,
-                            &mut latest_status,
-                            events,
-                        );
-                        deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
-                        if paused || done {
-                            break;
-                        }
-                    }
-                    Ok(Some(_)) => {}
-                    Ok(None) => {
-                        done = true;
-                        break;
-                    }
-                    Err(_) => break,
-                }
-            }
-        }
-    }
-
-    // Always send end/stop print frame
-    peripheral
-        .write(
-            tx,
-            &tronic::cmd_end_print(total_packets as u16),
-            WriteType::WithoutResponse,
-        )
-        .await?;
-
-    if cancelled {
-        return Err(BleError::Cancelled);
-    }
+        cancel,
+    )
+    .await?;
 
     if feed > 0 {
         emit(
@@ -661,15 +544,6 @@ async fn run_tronic(
             .await?;
     }
 
-    emit(
-        events,
-        PrintEvent::Progress {
-            sent: total_packets,
-            done: total_packets,
-            total: total_packets,
-        },
-    );
-
     info!("TRONIC print complete.");
     Ok(PrintReport {
         device_name,
@@ -678,55 +552,174 @@ async fn run_tronic(
         width: img.width,
         height: img.height,
         packets: total_packets,
-        bytes_sent: buffer.len(),
+        bytes_sent: total_packets * data_length,
         status: latest_status,
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn handle_tronic_event(
-    raw: &[u8],
-    total_packets: usize,
-    next_idx: &mut usize,
-    done_count: &mut usize,
-    paused: &mut bool,
-    done: &mut bool,
-    latest_status: &mut Option<PrinterStatus>,
-    events: &Option<broadcast::Sender<PrintEvent>>,
-) {
-    debug!("RX: {:02x?}", raw);
-    match tronic::parse_notification(raw) {
-        Some(TronicEvent::Pause) => {
-            debug!("Printer requested pause");
-            *paused = true;
-        }
-        Some(TronicEvent::RequestPacket(idx)) => {
-            debug!("Printer requested packet index {idx}");
-            *next_idx = idx;
-            *paused = false;
-        }
-        Some(TronicEvent::Progress(count)) => {
-            debug!("Printer progress: {count}/{total_packets}");
-            *done_count = count;
-            emit(
-                events,
-                PrintEvent::Progress {
-                    sent: *next_idx,
-                    done: count,
-                    total: total_packets,
-                },
-            );
-            if count >= total_packets {
-                *done = true;
-            }
-        }
-        Some(TronicEvent::Status(st)) => {
-            emit(events, PrintEvent::Status { status: st.clone() });
-            *latest_status = Some(st);
-        }
-        _ => {}
+trait TronicWriter {
+    fn write(&mut self, frame: &[u8]) -> impl Future<Output = Result<(), btleplug::Error>> + Send;
+}
+
+struct TronicTx<'a> {
+    peripheral: &'a Peripheral,
+    tx: &'a Characteristic,
+}
+
+impl TronicWriter for TronicTx<'_> {
+    async fn write(&mut self, frame: &[u8]) -> Result<(), btleplug::Error> {
+        self.peripheral
+            .write(self.tx, frame, WriteType::WithoutResponse)
+            .await
     }
 }
+
+async fn send_tronic(
+    img: &BinaryImage,
+    data_length: usize,
+    mut notifications: impl futures::Stream<Item = btleplug::api::ValueNotification> + Unpin,
+    mut writer: impl TronicWriter,
+    latest_status: &mut Option<PrinterStatus>,
+    events: &Option<broadcast::Sender<PrintEvent>>,
+    cancel: &AtomicBool,
+) -> Result<usize, BleError> {
+    let buffer = tronic::pack_image_buffer(img, data_length);
+    let total_packets = buffer.len() / data_length;
+    if total_packets == 0 {
+        return Err(BleError::EmptyImage);
+    }
+    let count =
+        u16::try_from(total_packets).map_err(|_| BleError::TooManyPackets(total_packets))?;
+    let packets = tronic::build_print_packets(&buffer, data_length);
+
+    emit(
+        events,
+        PrintEvent::Stage {
+            stage: "printing".into(),
+            message: format!("Printing {total_packets} packets..."),
+        },
+    );
+    info!(
+        "Sending {} packets ({} bytes)...",
+        total_packets,
+        buffer.len()
+    );
+    writer.write(&tronic::cmd_start_print(count)).await?;
+
+    let mut next_idx = 0;
+    let mut highest_sent = 0;
+    let mut done_count = 0;
+    let mut paused = false;
+    let mut send_at = time::Instant::now();
+    let mut deadline = send_at + PRINT_DONE_TIMEOUT;
+
+    let result = loop {
+        if cancel.load(Ordering::Relaxed) {
+            break Err(BleError::Cancelled);
+        }
+        let now = time::Instant::now();
+        if now >= deadline {
+            warn!(
+                sent = next_idx,
+                done = done_count,
+                total_packets,
+                "TRONIC print stalled"
+            );
+            break Err(BleError::Timeout("TRONIC print completion (0x5a 0x06)"));
+        }
+
+        let can_send = !paused && next_idx < total_packets;
+        if can_send && now >= send_at {
+            if let Err(e) = writer.write(&packets[next_idx]).await {
+                break Err(BleError::from(e));
+            }
+            next_idx += 1;
+            send_at = time::Instant::now() + TRONIC_PACKET_INTERVAL;
+            // Replaying the same packets or receiving heartbeats isn't forward progress.
+            if next_idx > highest_sent {
+                highest_sent = next_idx;
+                deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
+            }
+            if next_idx.is_multiple_of(8) || next_idx == total_packets {
+                emit(
+                    events,
+                    PrintEvent::Progress {
+                        sent: next_idx,
+                        done: done_count,
+                        total: total_packets,
+                    },
+                );
+            }
+            continue;
+        }
+
+        let wake = if can_send {
+            send_at
+        } else {
+            now + Duration::from_millis(250) // Poll for cancellation while idle.
+        };
+        let notification = match time::timeout_at(wake.min(deadline), notifications.next()).await {
+            Err(_) => continue,
+            Ok(None) => break Err(BleError::NotificationsClosed),
+            Ok(Some(n)) if n.uuid != tronic::RX_CHARACTERISTIC_UUID => continue,
+            Ok(Some(n)) => n,
+        };
+        debug!("RX: {:02x?}", notification.value);
+        match tronic::parse_notification(&notification.value) {
+            Some(TronicEvent::Pause) => paused = true,
+            Some(TronicEvent::RequestPacket(idx)) => {
+                // A request can resume or rewind, never jump over unwritten data.
+                if idx > next_idx || idx >= total_packets {
+                    warn!(idx, next_idx, "Ignoring out-of-sequence TRONIC request");
+                    continue;
+                }
+                next_idx = idx;
+                paused = false;
+            }
+            Some(TronicEvent::Progress(done)) => {
+                // Notifications have no job ID. Never bank an early completion for later.
+                if done > next_idx {
+                    warn!(done, next_idx, "Ignoring TRONIC progress ahead of writes");
+                    continue;
+                }
+                if done > done_count {
+                    done_count = done;
+                    deadline = time::Instant::now() + PRINT_DONE_TIMEOUT;
+                    emit(
+                        events,
+                        PrintEvent::Progress {
+                            sent: next_idx,
+                            done,
+                            total: total_packets,
+                        },
+                    );
+                }
+                if done == total_packets {
+                    break Ok(total_packets);
+                }
+            }
+            Some(TronicEvent::Status(status)) => {
+                emit(
+                    events,
+                    PrintEvent::Status {
+                        status: status.clone(),
+                    },
+                );
+                *latest_status = Some(status);
+            }
+            _ => {}
+        }
+    };
+
+    // Try to stop even on failure, without masking the original transport error.
+    let stop = writer.write(&tronic::cmd_end_print(count)).await;
+    let sent = result?;
+    stop?;
+    Ok(sent)
+}
+
+#[cfg(test)]
+mod tronic_tests;
 
 #[allow(clippy::too_many_arguments)]
 async fn run_catprinter(

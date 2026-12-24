@@ -90,6 +90,7 @@ cargo run --release -- print -b atkinson --preview-out preview.png path/to/image
 
 ## Troubleshooting
 
+- **TRONIC prints repeat the top or contain parts of an earlier print**: On a Raspberry Pi Zero 2 W, 15 ms worked for the Test Page but a four-item note still repeated. The same note printed correctly at 7.5 ms. [Test the BLE interval and configure reconnects](docs/tronic-linux.md). No rebuild required.
 - **Prints are completely blank**: Thermal paper only reacts on one side. Flip the paper roll over and test with a double-press of the power button.
 - **Printer not found during scan**: Make sure it is powered on, charged, and not currently connected to a phone app.
 - **macOS crashes or fails on BLE scan**: Ensure your terminal app has Bluetooth permission in *System Settings → Privacy & Security → Bluetooth*.

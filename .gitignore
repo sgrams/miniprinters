@@ -2,3 +2,7 @@
 .DS_Store
 *.swp
 *.swo
+
+# Bluetooth diagnostics can contain private print contents.
+*.btsnoop
+tronic-job-*.png

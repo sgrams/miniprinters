@@ -25,6 +25,7 @@ const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
 #[derive(Clone)]
 struct AppState {
     events_tx: broadcast::Sender<PrintEvent>,
+    printer: Arc<Mutex<()>>,
     active_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 
@@ -33,6 +34,7 @@ impl AppState {
         let (events_tx, _) = broadcast::channel(128);
         Self {
             events_tx,
+            printer: Arc::new(Mutex::new(())),
             active_cancel: Arc::new(Mutex::new(None)),
         }
     }
@@ -99,6 +101,10 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(ErrorBody { error: msg.into() })).into_response()
 }
 
+fn printer_busy() -> Response {
+    json_error(StatusCode::CONFLICT, "a print job is already running")
+}
+
 fn png_response(bin: &BinaryImage) -> Response {
     let png = match bin.to_preview_png() {
         Ok(p) => p,
@@ -120,7 +126,10 @@ fn png_response(bin: &BinaryImage) -> Response {
 }
 
 pub fn router() -> Router {
-    let state = AppState::new();
+    router_with_state(AppState::new())
+}
+
+fn router_with_state(state: AppState) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/api/scan", get(api_scan))
@@ -176,7 +185,10 @@ async fn api_test_pattern() -> Response {
     png_response(&bin)
 }
 
-async fn api_feed(Json(req): Json<FeedRequest>) -> Response {
+async fn api_feed(State(state): State<AppState>, Json(req): Json<FeedRequest>) -> Response {
+    let Ok(_printer) = state.printer.try_lock() else {
+        return printer_busy();
+    };
     let dev = req
         .device
         .as_deref()
@@ -213,24 +225,29 @@ async fn api_print_events(
 }
 
 async fn spawn_print_job(state: AppState, bin: BinaryImage, opts: PrintOptions) -> Response {
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut guard = state.active_cancel.lock().await;
-        if guard.is_some() {
-            return json_error(StatusCode::CONFLICT, "a print job is already running");
-        }
-        *guard = Some(cancel.clone());
-    }
+    let events = state.events_tx.clone();
+    spawn_print_task(state, move |cancel| async move {
+        ble::print_image_with_progress(&bin, &opts, Some(events), cancel).await
+    })
+    .await
+}
 
-    let events_tx = state.events_tx.clone();
-    let active_cancel = state.active_cancel.clone();
+async fn spawn_print_task<F>(state: AppState, print: impl FnOnce(Arc<AtomicBool>) -> F) -> Response
+where
+    F: Future<Output = Result<ble::PrintReport, ble::BleError>> + Send + 'static,
+{
+    let Ok(printer) = state.printer.try_lock_owned() else {
+        return printer_busy();
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    *state.active_cancel.lock().await = Some(cancel.clone());
+
+    let job = print(cancel);
+    let events_tx = state.events_tx;
     tokio::spawn(async move {
-        let res =
-            ble::print_image_with_progress(&bin, &opts, Some(events_tx.clone()), cancel).await;
-        {
-            let mut guard = active_cancel.lock().await;
-            *guard = None;
-        }
+        let res = job.await;
+        *state.active_cancel.lock().await = None;
+        drop(printer);
         match res {
             Ok(report) => {
                 let _ = events_tx.send(PrintEvent::Completed { report });
@@ -464,7 +481,7 @@ async fn api_preview(multipart: Multipart) -> Response {
     png_response(&bin)
 }
 
-async fn api_print(multipart: Multipart) -> Response {
+async fn api_print(State(state): State<AppState>, multipart: Multipart) -> Response {
     let upload = match parse_upload(multipart).await {
         Ok(u) => u,
         Err(resp) => return resp,
@@ -487,6 +504,9 @@ async fn api_print(multipart: Multipart) -> Response {
         feed: upload.feed,
     };
 
+    let Ok(_printer) = state.printer.try_lock() else {
+        return printer_busy();
+    };
     match ble::print_image(&bin, &opts).await {
         Ok(report) => Json(report).into_response(),
         Err(e) => json_error(StatusCode::BAD_GATEWAY, e.to_string()),
@@ -530,6 +550,105 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+
+    fn print_request(uri: &str) -> Request<Body> {
+        let mut body = b"--test\r\nContent-Disposition: form-data; name=\"image\"\r\n\r\n".to_vec();
+        body.extend(img::generate_test_pattern().to_preview_png().unwrap());
+        body.extend_from_slice(b"\r\n--test--\r\n");
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=test")
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    fn json_request(uri: &str) -> Request<Body> {
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap()
+    }
+
+    async fn assert_busy(app: &Router, req: Request<Body>) {
+        let resp = tokio::time::timeout(Duration::from_secs(1), app.clone().oneshot(req))
+            .await
+            .expect("busy requests must not wait for the printer")
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+    }
+
+    async fn next_event(events: &mut broadcast::Receiver<PrintEvent>) -> PrintEvent {
+        tokio::time::timeout(Duration::from_secs(1), events.recv())
+            .await
+            .expect("expected a terminal print event")
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn background_print_blocks_feed_and_sync_print_until_cancellation_finishes() {
+        let state = AppState::new();
+        let app = router_with_state(state.clone());
+        let mut events = state.events_tx.subscribe();
+        let (finish, wait) = tokio::sync::oneshot::channel();
+        let resp = spawn_print_task(state.clone(), move |cancel| async move {
+            wait.await.unwrap();
+            assert!(cancel.load(Ordering::Relaxed));
+            Err(ble::BleError::Cancelled)
+        })
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        assert_busy(&app, json_request("/api/feed")).await;
+        assert_busy(&app, print_request("/api/print")).await;
+        let resp = app
+            .clone()
+            .oneshot(json_request("/api/print/cancel"))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_busy(&app, json_request("/api/feed")).await;
+
+        finish.send(()).unwrap();
+        assert!(matches!(
+            next_event(&mut events).await,
+            PrintEvent::Cancelled { .. }
+        ));
+        assert!(state.active_cancel.lock().await.is_none());
+        assert!(state.printer.try_lock().is_ok());
+    }
+
+    #[tokio::test]
+    async fn foreground_operation_blocks_all_printer_routes_without_becoming_cancellable() {
+        let state = AppState::new();
+        let app = router_with_state(state.clone());
+        let _printer = state.printer.try_lock().unwrap();
+        assert_busy(&app, json_request("/api/feed")).await;
+        assert_busy(&app, print_request("/api/print")).await;
+        assert_busy(&app, print_request("/api/print/start")).await;
+        assert_busy(&app, json_request("/api/test-page")).await;
+
+        let resp = app
+            .oneshot(json_request("/api/print/cancel"))
+            .await
+            .unwrap();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["ok"], false);
+    }
+
+    #[tokio::test]
+    async fn failed_background_job_emits_error_and_releases_printer() {
+        let state = AppState::new();
+        let mut events = state.events_tx.subscribe();
+        let resp =
+            spawn_print_task(state.clone(), |_| async { Err(ble::BleError::NoAdapter) }).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(matches!(
+            next_event(&mut events).await,
+            PrintEvent::Error { .. }
+        ));
+        assert!(state.active_cancel.lock().await.is_none());
+        assert!(state.printer.try_lock().is_ok());
+    }
 
     #[tokio::test]
     async fn index_serves_html() {
